@@ -1,15 +1,13 @@
-import type { ApiResponse } from "@/interfaces/common";
+import axios, { type AxiosProgressEvent } from "axios";
 
+import s3Client from "./s3Client";
+import apiClient from "./apiClient";
+
+import type { ApiResponse } from "@/interfaces/common";
 import type {
   LessonAttachment,
   LessonAttachmentType,
 } from "@/interfaces/lessonAttachment";
-
-import apiClient from "./apiClient";
-
-/*
- * ==================== TYPES ====================
- */
 
 export interface GetAttachmentsParams {
   type?: LessonAttachmentType;
@@ -30,12 +28,80 @@ export interface UpdateAttachmentPayload {
   externalUrl?: string;
 }
 
+export interface PresignedPostResponse {
+  sessionId: string;
+  url: string;
+  fields: Record<string, string>;
+  expiresAt: string;
+}
+
+export interface CreateFileUploadPayload {
+  fileName: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface CompleteFileUploadPayload {
+  sessionId: string;
+}
+
+type UploadProgressCallback = (progress: number) => void;
+type UploadProcessingCallback = () => void;
+
+/*
+ * ==================== HELPERS ====================
+ */
+
+function handleUploadProgress(
+  event: AxiosProgressEvent,
+  onProgress?: UploadProgressCallback,
+): void {
+  if (!event.total || !onProgress) return;
+
+  const progress = Math.round((event.loaded * 100) / event.total);
+
+  onProgress(Math.min(progress, 100));
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new axios.CanceledError("Upload canceled");
+  }
+}
+
+async function uploadToS3(
+  upload: PresignedPostResponse,
+  file: File,
+  onProgress?: UploadProgressCallback,
+  signal?: AbortSignal,
+): Promise<void> {
+  throwIfAborted(signal);
+
+  const formData = new FormData();
+
+  Object.entries(upload.fields).forEach(([key, value]) => {
+    formData.append(key, value);
+  });
+
+  formData.append("file", file);
+
+  await s3Client.post(upload.url, formData, {
+    signal,
+    onUploadProgress: (event) => handleUploadProgress(event, onProgress),
+  });
+
+  throwIfAborted(signal);
+}
+
 /*
  * ==================== API ====================
  */
 
 const lessonAttachmentApi = {
-  // Get attachments by lesson
+  /*
+   * -------------------- GET ATTACHMENTS --------------------
+   */
+
   async getAttachments(
     lessonId: string,
     params?: GetAttachmentsParams,
@@ -54,44 +120,86 @@ const lessonAttachmentApi = {
     return data.attachments;
   },
 
-  // Get attachment detail
+  /*
+   * -------------------- GET ATTACHMENT BY ID --------------------
+   */
+
   async getAttachmentById(id: string): Promise<LessonAttachment> {
     const response = await apiClient.get<ApiResponse<LessonAttachment>>(
       `/attachments/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Dữ liệu tài liệu trả về không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
-  // Upload file attachment
+  /*
+   * -------------------- CREATE FILE ATTACHMENT --------------------
+   */
+
   async createFileAttachment(
     lessonId: string,
     file: File,
+    onProgress?: UploadProgressCallback,
+    onProcessing?: UploadProcessingCallback,
+    signal?: AbortSignal,
   ): Promise<LessonAttachment> {
-    const formData = new FormData();
-    formData.append("file", file);
+    throwIfAborted(signal);
 
-    const response = await apiClient.post<ApiResponse<LessonAttachment>>(
-      `/lessons/${lessonId}/attachments/file`,
-      formData,
+    // 1. Request Presigned POST URL.
+    const presignResponse = await apiClient.post<
+      ApiResponse<PresignedPostResponse>
+    >(
+      `/lessons/${lessonId}/attachments/file/presign`,
+      {
+        fileName: file.name,
+        mimeType: file.type,
+        size: file.size,
+      },
+      { signal },
     );
 
-    const data = response.data.data;
+    const upload = presignResponse.data.data;
 
-    if (!data) {
-      throw new Error("Không thể tải tài liệu lên.");
+    if (!upload) {
+      throw new Error("Không thể tạo URL tải file lên.");
     }
 
-    return data;
+    throwIfAborted(signal);
+
+    // 2. Upload directly to S3.
+    await uploadToS3(upload, file, onProgress, signal);
+
+    throwIfAborted(signal);
+
+    // 3. Notify UI that backend is processing the upload.
+    onProcessing?.();
+
+    throwIfAborted(signal);
+
+    // 4. Confirm upload with backend.
+    const completeResponse = await apiClient.post<
+      ApiResponse<LessonAttachment>
+    >(
+      `/lessons/${lessonId}/attachments/file/complete`,
+      {
+        sessionId: upload.sessionId,
+      },
+      { signal },
+    );
+
+    const attachment = completeResponse.data.data;
+
+    if (!attachment) {
+      throw new Error("Không thể hoàn tất tải tài liệu lên.");
+    }
+
+    return attachment;
   },
 
-  // Create link attachment
+  /*
+   * -------------------- CREATE LINK ATTACHMENT --------------------
+   */
+
   async createLinkAttachment(
     lessonId: string,
     payload: CreateLinkAttachmentPayload,
@@ -110,7 +218,10 @@ const lessonAttachmentApi = {
     return data;
   },
 
-  // Update attachment
+  /*
+   * -------------------- UPDATE ATTACHMENT --------------------
+   */
+
   async updateAttachment(
     id: string,
     payload: UpdateAttachmentPayload,
@@ -129,29 +240,74 @@ const lessonAttachmentApi = {
     return data;
   },
 
-  // Replace attachment file
+  /*
+   * -------------------- REPLACE ATTACHMENT FILE --------------------
+   */
+
   async replaceAttachmentFile(
     id: string,
     file: File,
+    onProgress?: UploadProgressCallback,
+    onProcessing?: UploadProcessingCallback,
+    signal?: AbortSignal,
   ): Promise<LessonAttachment> {
-    const formData = new FormData();
-    formData.append("file", file);
+    throwIfAborted(signal);
 
-    const response = await apiClient.put<ApiResponse<LessonAttachment>>(
-      `/attachments/${id}/file`,
-      formData,
+    // 1. Request replacement Presigned POST URL.
+    const presignResponse = await apiClient.post<
+      ApiResponse<PresignedPostResponse>
+    >(
+      `/attachments/${id}/file/presign`,
+      {
+        fileName: file.name,
+        mimeType: file.type,
+        size: file.size,
+      },
+      { signal },
     );
 
-    const data = response.data.data;
+    const upload = presignResponse.data.data;
 
-    if (!data) {
-      throw new Error("Không thể thay thế file tài liệu.");
+    if (!upload) {
+      throw new Error("Không thể tạo URL thay thế file.");
     }
 
-    return data;
+    throwIfAborted(signal);
+
+    // 2. Upload directly to S3.
+    await uploadToS3(upload, file, onProgress, signal);
+
+    throwIfAborted(signal);
+
+    // 3. Notify UI that backend is processing the replacement.
+    onProcessing?.();
+
+    throwIfAborted(signal);
+
+    // 4. Confirm replacement with backend.
+    const completeResponse = await apiClient.post<
+      ApiResponse<LessonAttachment>
+    >(
+      `/attachments/${id}/file/complete`,
+      {
+        sessionId: upload.sessionId,
+      },
+      { signal },
+    );
+
+    const attachment = completeResponse.data.data;
+
+    if (!attachment) {
+      throw new Error("Không thể hoàn tất thay thế file.");
+    }
+
+    return attachment;
   },
 
-  // Delete attachment
+  /*
+   * -------------------- DELETE ATTACHMENT --------------------
+   */
+
   async deleteAttachment(id: string): Promise<void> {
     await apiClient.delete<ApiResponse<null>>(`/attachments/${id}`);
   },

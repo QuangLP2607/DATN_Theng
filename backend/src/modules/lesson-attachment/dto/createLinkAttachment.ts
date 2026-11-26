@@ -1,22 +1,16 @@
 import { z } from "zod";
 
+import { stringSchema } from "../../../utils/zod";
+
+const externalUrlSchema = stringSchema("Đường dẫn", 1, 1000)
+  .pipe(z.url("Đường dẫn không hợp lệ"))
+  .refine((value) => /^https?:\/\//i.test(value), {
+    message: "Chỉ hỗ trợ đường dẫn HTTP hoặc HTTPS",
+  });
+
 export const createLinkAttachmentSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(1, "Tên tài liệu không được để trống.")
-    .max(255, "Tên tài liệu không được vượt quá 255 ký tự."),
-
-  externalUrl: z
-    .string()
-    .trim()
-    .url("Đường dẫn không hợp lệ.")
-    .max(1000, "Đường dẫn không được vượt quá 1000 ký tự.")
-    .refine((value) => {
-      const url = new URL(value);
-
-      return ["http:", "https:"].includes(url.protocol);
-    }, "Chỉ chấp nhận đường dẫn HTTP hoặc HTTPS."),
+  title: stringSchema("Tiêu đề", 1, 255),
+  externalUrl: externalUrlSchema,
 });
 
 export type CreateLinkAttachmentDto = z.infer<

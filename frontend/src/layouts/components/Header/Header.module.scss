@@ -12,8 +12,8 @@
   min-height: 68px;
   padding: 0 28px;
 
-  background-color: #ffffff;
-  border-bottom: 1px solid #e5e7eb;
+  background-color: var(--color-card);
+  border-bottom: 1px solid var(--color-border);
 
   box-sizing: border-box;
 
@@ -36,7 +36,7 @@
 
     overflow: hidden;
 
-    color: #111827;
+    color: var(--color-text);
     font-size: 20px;
     font-weight: 700;
     line-height: 1.4;

@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-import { normalizedEmailSchema } from "../../../utils/zod";
+import { UserRole } from "../../../generated/prisma/client";
+import { emailSchema } from "../../../utils/zod";
 
 export const signInSchema = z
   .object({
-    email: normalizedEmailSchema,
-    password: z.string().min(1, "Password is required"),
+    email: emailSchema,
+    password: z.string().min(1, "Vui lòng nhập mật khẩu."),
+    role: z.enum(UserRole),
   })
   .strict();
 

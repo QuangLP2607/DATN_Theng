@@ -1,4 +1,4 @@
-import type { ApiResponse } from "@/interfaces/common";
+import type { ApiResponse, Pagination } from "@/interfaces/common";
 
 import type {
   Chapter,
@@ -14,20 +14,24 @@ import apiClient from "./apiClient";
  * ==================== TYPES ====================
  */
 
+// Get chapters
 export interface GetChaptersParams {
   status?: ContentStatus;
 }
 
 export interface GetChaptersResponse {
   chapters: ChapterListItem[];
+  pagination: Pagination;
 }
 
+// Create chapter
 export interface CreateChapterPayload {
   title: string;
   description?: string | null;
   position: number;
 }
 
+// Update chapter
 export interface UpdateChapterPayload {
   title?: string;
   description?: string | null;
@@ -44,19 +48,13 @@ const chapterApi = {
   async getChapters(
     courseId: string,
     params?: GetChaptersParams,
-  ): Promise<ChapterListItem[]> {
+  ): Promise<GetChaptersResponse> {
     const response = await apiClient.get<ApiResponse<GetChaptersResponse>>(
       `/courses/${courseId}/chapters`,
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.chapters)) {
-      throw new Error("Dữ liệu danh sách chương không hợp lệ.");
-    }
-
-    return data.chapters;
+    return response.data.data!;
   },
 
   // Get chapter detail
@@ -65,13 +63,7 @@ const chapterApi = {
       `/chapters/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Dữ liệu chương trả về không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Create chapter
@@ -84,13 +76,7 @@ const chapterApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể tạo chương.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Update chapter
@@ -103,13 +89,7 @@ const chapterApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật chương.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Delete chapter

@@ -1,6 +1,6 @@
 import classNames from "classnames/bind";
 
-import Icon from "@/components/Icon";
+import Icon, { type IconName } from "@/components/common/Icon";
 import LogoIcon from "@/assets/logo_icon1.svg";
 import LogoText from "@/assets/logo_text.svg";
 
@@ -8,19 +8,25 @@ import styles from "./LoginIntro.module.scss";
 
 const cx = classNames.bind(styles);
 
-const features = [
+interface Feature {
+  icon: IconName;
+  title: string;
+  description: string;
+}
+
+const features: Feature[] = [
   {
-    icon: "meteor-icons:books",
+    icon: "library",
     title: "Nội dung",
     description: "Học liệu tập trung",
   },
   {
-    icon: "reicon:chart",
+    icon: "chart",
     title: "Tiến độ",
     description: "Theo dõi rõ ràng",
   },
   {
-    icon: "simple-line-icons:check",
+    icon: "success",
     title: "Bảo mật",
     description: "Truy cập theo vai trò",
   },

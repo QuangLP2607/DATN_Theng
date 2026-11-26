@@ -1,9 +1,10 @@
-import { useRef, useState, type FormEvent } from "react";
-import { Icon } from "@iconify/react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import classNames from "classnames/bind";
 
-import Modal from "@/components/Modal";
-import Select, { type SelectOption } from "@/components/Select";
+import Icon from "@/components/common/Icon";
+import Input from "@/components/common/Input";
+import Select, { type SelectOption } from "@/components/common/Select";
+import Modal, { ModalAction } from "@/components/feedback/Modal";
 
 import classApi, {
   type ClassListItem,
@@ -62,6 +63,7 @@ export default function ClassModal({
 }: ClassModalProps) {
   const isEditing = classItem !== null;
 
+  const formId = useId();
   const submittingRef = useRef(false);
 
   const [form, setForm] = useState<ClassFormData>(() =>
@@ -86,6 +88,10 @@ export default function ClassModal({
     value: course.id,
   }));
 
+  // ========================================
+  // FORM CHANGE
+  // ========================================
+
   const handleChange = (field: keyof ClassFormData, value: string) => {
     setForm((previous) => ({
       ...previous,
@@ -96,6 +102,10 @@ export default function ClassModal({
       setError("");
     }
   };
+
+  // ========================================
+  // FORM SUBMIT
+  // ========================================
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -154,7 +164,7 @@ export default function ClassModal({
     setError("");
 
     try {
-      if (isEditing) {
+      if (classItem) {
         await classApi.updateClass(classItem.id, payload);
       } else {
         await classApi.createClass(payload);
@@ -176,11 +186,43 @@ export default function ClassModal({
     }
   };
 
+  // ========================================
+  // MODAL CONTENT
+  // ========================================
+
   const modalTitle = isEditing ? "Chỉnh sửa lớp học" : "Thêm lớp học";
 
   const modalDescription = isEditing
     ? "Cập nhật thông tin lớp học."
     : "Nhập thông tin để tạo lớp học mới.";
+
+  const footer = success ? (
+    <ModalAction onClick={onClose}>Hoàn tất</ModalAction>
+  ) : (
+    <>
+      <ModalAction variant="secondary" onClick={onClose} disabled={loading}>
+        Hủy
+      </ModalAction>
+
+      <ModalAction
+        type="submit"
+        form={formId}
+        disabled={loading || courses.length === 0}
+      >
+        {loading ? (
+          <>
+            <Icon name="refresh" className={cx("loading-icon")} />
+            {isEditing ? "Đang cập nhật..." : "Đang tạo..."}
+          </>
+        ) : (
+          <>
+            <Icon name={isEditing ? "edit" : "plus"} />
+            {isEditing ? "Cập nhật" : "Tạo lớp học"}
+          </>
+        )}
+      </ModalAction>
+    </>
+  );
 
   return (
     <Modal
@@ -200,26 +242,20 @@ export default function ClassModal({
       successContent={
         <div className={cx("success-content")}>
           <div className={cx("success-icon")}>
-            <Icon icon="lucide:check" />
+            <Icon name="success" />
           </div>
 
           <p>
             Lớp học <strong>{form.name}</strong> ({form.code}) đã được
             {isEditing ? " cập nhật" : " tạo"} thành công.
           </p>
-
-          <button
-            type="button"
-            className={cx("success-button")}
-            onClick={onClose}
-          >
-            Hoàn tất
-          </button>
         </div>
       }
+      footer={footer}
     >
-      <form className={cx("form")} onSubmit={handleSubmit}>
+      <form id={formId} className={cx("form")} onSubmit={handleSubmit}>
         {/* COURSE */}
+
         <div className={cx("field")}>
           <label>
             Khóa học <span>*</span>
@@ -233,7 +269,7 @@ export default function ClassModal({
             placeholder={
               courses.length > 0 ? "Chọn khóa học" : "Chưa có khóa học"
             }
-            leadingIcon="lucide:book-open"
+            leadingIcon="book"
             disabled={loading || courses.length === 0}
             fullWidth
             menuClassName={cx("course-menu")}
@@ -247,95 +283,77 @@ export default function ClassModal({
         </div>
 
         {/* NAME */}
-        <div className={cx("field")}>
-          <label htmlFor="class-name">
-            Tên lớp học <span>*</span>
-          </label>
 
-          <input
-            id="class-name"
-            type="text"
-            placeholder="Ví dụ: Toán 10A1"
-            value={form.name}
-            onChange={(event) => handleChange("name", event.target.value)}
-            maxLength={255}
-            required
-            disabled={loading}
-          />
-
-          <span className={cx("hint")}>{form.name.length}/255 ký tự</span>
-        </div>
+        <Input
+          id={`${formId}-name`}
+          containerClassName={cx("field")}
+          label="Tên lớp học"
+          placeholder="Ví dụ: Toán 10A1"
+          value={form.name}
+          onChange={(event) => handleChange("name", event.target.value)}
+          maxLength={255}
+          hint={`${form.name.length}/255 ký tự`}
+          required
+          disabled={loading}
+        />
 
         {/* CODE */}
-        <div className={cx("field")}>
-          <label htmlFor="class-code">
-            Mã lớp <span>*</span>
-          </label>
 
-          <input
-            id="class-code"
-            type="text"
-            placeholder="Ví dụ: TOAN10A1"
-            value={form.code}
-            onChange={(event) => handleChange("code", event.target.value)}
-            maxLength={50}
-            required
-            disabled={loading}
-          />
-
-          <span className={cx("hint")}>{form.code.length}/50 ký tự</span>
-        </div>
+        <Input
+          id={`${formId}-code`}
+          containerClassName={cx("field")}
+          label="Mã lớp"
+          placeholder="Ví dụ: TOAN10A1"
+          value={form.code}
+          onChange={(event) => handleChange("code", event.target.value)}
+          maxLength={50}
+          hint={`${form.code.length}/50 ký tự`}
+          required
+          disabled={loading}
+        />
 
         {/* MAX STUDENTS */}
-        <div className={cx("field")}>
-          <label htmlFor="class-capacity">Sĩ số tối đa</label>
 
-          <input
-            id="class-capacity"
-            type="number"
-            min={1}
-            step={1}
-            placeholder="Không giới hạn"
-            value={form.maxStudents}
-            onChange={(event) =>
-              handleChange("maxStudents", event.target.value)
-            }
+        <Input
+          id={`${formId}-capacity`}
+          containerClassName={cx("field")}
+          label="Sĩ số tối đa"
+          type="number"
+          min={1}
+          step={1}
+          placeholder="Không giới hạn"
+          value={form.maxStudents}
+          onChange={(event) => handleChange("maxStudents", event.target.value)}
+          hint="Để trống nếu lớp học không giới hạn số lượng học viên."
+          disabled={loading}
+        />
+
+        {/* SCHEDULE */}
+
+        <div className={cx("date-grid")}>
+          <Input
+            id={`${formId}-start`}
+            containerClassName={cx("field")}
+            label="Ngày bắt đầu"
+            type="datetime-local"
+            value={form.startAt}
+            onChange={(event) => handleChange("startAt", event.target.value)}
             disabled={loading}
           />
 
-          <span className={cx("hint")}>
-            Để trống nếu lớp học không giới hạn số lượng học viên.
-          </span>
-        </div>
-
-        {/* SCHEDULE */}
-        <div className={cx("date-grid")}>
-          <div className={cx("field")}>
-            <label htmlFor="class-start">Ngày bắt đầu</label>
-
-            <input
-              id="class-start"
-              type="datetime-local"
-              value={form.startAt}
-              onChange={(event) => handleChange("startAt", event.target.value)}
-              disabled={loading}
-            />
-          </div>
-
-          <div className={cx("field")}>
-            <label htmlFor="class-end">Ngày kết thúc</label>
-
-            <input
-              id="class-end"
-              type="datetime-local"
-              value={form.endAt}
-              onChange={(event) => handleChange("endAt", event.target.value)}
-              disabled={loading}
-            />
-          </div>
+          <Input
+            id={`${formId}-end`}
+            containerClassName={cx("field")}
+            label="Ngày kết thúc"
+            type="datetime-local"
+            value={form.endAt}
+            onChange={(event) => handleChange("endAt", event.target.value)}
+            disabled={loading}
+          />
         </div>
 
         {/* ERROR */}
+
         <div
           className={cx("error-slot", {
             "error-slot--visible": Boolean(error),
@@ -345,43 +363,10 @@ export default function ClassModal({
         >
           {error && (
             <div className={cx("error")} role="alert">
-              <Icon icon="lucide:alert-circle" />
+              <Icon name="alertCircle" />
               <span>{error}</span>
             </div>
           )}
-        </div>
-
-        {/* ACTIONS */}
-        <div className={cx("actions")}>
-          <button
-            type="button"
-            className={cx("cancel-button")}
-            onClick={onClose}
-            disabled={loading}
-          >
-            Hủy
-          </button>
-
-          <button
-            type="submit"
-            className={cx("submit-button")}
-            disabled={loading || courses.length === 0}
-          >
-            {loading ? (
-              <>
-                <Icon
-                  icon="lucide:loader-circle"
-                  className={cx("loading-icon")}
-                />
-                {isEditing ? "Đang cập nhật..." : "Đang tạo..."}
-              </>
-            ) : (
-              <>
-                <Icon icon={isEditing ? "lucide:save" : "lucide:plus"} />
-                {isEditing ? "Cập nhật" : "Tạo lớp học"}
-              </>
-            )}
-          </button>
         </div>
       </form>
     </Modal>

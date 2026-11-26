@@ -8,6 +8,10 @@ import * as userService from "./service";
 import type { ListUsersQueryDto } from "./dto/listUsers";
 import type { UpdateProfileDto } from "./dto/updateProfile";
 import type { UpdateUserDto } from "./dto/updateUser";
+import type {
+  UploadAvatarDto,
+  CompleteAvatarUploadDto,
+} from "./dto/uploadAvatar";
 
 import type { UuidParam } from "../../shared/validation/uuidParam";
 
@@ -60,6 +64,68 @@ export const updateMe = async (
 
     sendResponse(res, 200, {
       message: "Update profile successfully",
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/*
+ * -------------------- CREATE AVATAR UPLOAD URL --------------------
+ */
+
+export const createAvatarUploadUrl = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    if (!req.user || !req.ability) {
+      throw AppError.unauthorized("Authentication required");
+    }
+
+    const body = res.locals.validated.body as UploadAvatarDto;
+
+    const result = await userService.createAvatarUploadUrl(
+      req.ability,
+      req.user.id,
+      body,
+    );
+
+    sendResponse(res, 200, {
+      message: "Create avatar upload URL successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/*
+ * -------------------- COMPLETE AVATAR UPLOAD --------------------
+ */
+
+export const completeAvatarUpload = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    if (!req.user || !req.ability) {
+      throw AppError.unauthorized("Authentication required");
+    }
+
+    const body = res.locals.validated.body as CompleteAvatarUploadDto;
+
+    const user = await userService.completeAvatarUpload(
+      req.ability,
+      req.user.id,
+      body,
+    );
+
+    sendResponse(res, 200, {
+      message: "Update avatar successfully",
       data: user,
     });
   } catch (error) {

@@ -1,0 +1,167 @@
+.class-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  height: 100%;
+  min-width: 0;
+
+  /* ==================== HEADER ==================== */
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    min-width: 0;
+  }
+
+  &__icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+
+    width: 48px;
+    height: 48px;
+
+    color: var(--color-primary);
+    background: var(--color-primary-light);
+    border-radius: 13px;
+
+    svg {
+      width: 24px;
+      height: 24px;
+    }
+  }
+
+  &__info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+
+    min-width: 0;
+  }
+
+  &__name {
+    display: -webkit-box;
+
+    margin: 0;
+    overflow: hidden;
+
+    color: var(--color-text);
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45;
+
+    overflow-wrap: anywhere;
+
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  &__code {
+    overflow: hidden;
+
+    color: var(--color-muted);
+    font-size: 12px;
+    font-weight: 500;
+
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ==================== COURSE ==================== */
+
+  &__course {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    min-width: 0;
+
+    color: var(--color-muted);
+    font-size: 13px;
+    line-height: 1.5;
+
+    svg {
+      flex-shrink: 0;
+      width: 16px;
+      height: 16px;
+
+      color: var(--color-primary);
+    }
+
+    span {
+      overflow: hidden;
+
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* ==================== FOOTER ==================== */
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    margin-top: auto;
+    padding-top: 14px;
+
+    border-top: 1px solid var(--color-border);
+  }
+
+  &__statistics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+
+    color: var(--color-muted);
+    font-size: 11px;
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    svg {
+      flex-shrink: 0;
+      width: 16px;
+      height: 16px;
+    }
+  }
+}
+
+/* ==================== RESPONSIVE ==================== */
+
+@media (max-width: 480px) {
+  .class-card {
+    gap: 14px;
+
+    &__icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+
+      svg {
+        width: 21px;
+        height: 21px;
+      }
+    }
+
+    &__name {
+      font-size: 14px;
+    }
+
+    &__statistics {
+      gap: 10px;
+      font-size: 10px;
+    }
+  }
+}

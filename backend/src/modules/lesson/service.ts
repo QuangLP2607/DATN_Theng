@@ -100,7 +100,7 @@ const validateChapterAccess = async (
   });
 
   if (!chapter) {
-    throw AppError.notFound("Chapter not found");
+    throw AppError.notFound("Không tìm thấy chương học.");
   }
 
   const course = await prisma.course.findFirst({
@@ -118,7 +118,7 @@ const validateChapterAccess = async (
   });
 
   if (!course) {
-    throw AppError.notFound("Chapter not found");
+    throw AppError.notFound("Không tìm thấy chương học.");
   }
 
   return chapter;
@@ -144,7 +144,7 @@ const findLesson = async (
   });
 
   if (!lesson) {
-    throw AppError.notFound("Lesson not found");
+    throw AppError.notFound("Không tìm thấy bài học.");
   }
 
   await validateChapterAccess(ability, lesson.chapterId, action);
@@ -168,11 +168,18 @@ export const getLessons = async (
     ...(query.status ? { status: query.status } : {}),
   };
 
-  return prisma.lesson.findMany({
-    where,
-    select: lessonListSelect,
-    orderBy: [{ position: "asc" }, { id: "asc" }],
-  });
+  return prisma.lesson
+    .findMany({
+      where,
+      select: lessonListSelect,
+      orderBy: [{ position: "asc" }, { id: "asc" }],
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Dữ liệu chương học hoặc bài học liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -185,15 +192,21 @@ export const getLessonById = async (
 ): Promise<LessonDetailResponse> => {
   const lesson = await findLesson(id, ability, AccessAction.READ);
 
-  const result = await prisma.lesson.findUnique({
-    where: {
-      id: lesson.id,
-    },
-    select: lessonDetailSelect,
-  });
+  const result = await prisma.lesson
+    .findUnique({
+      where: {
+        id: lesson.id,
+      },
+      select: lessonDetailSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy bài học.",
+      }),
+    );
 
   if (!result) {
-    throw AppError.notFound("Lesson not found");
+    throw AppError.notFound("Không tìm thấy bài học.");
   }
 
   return result;
@@ -210,8 +223,8 @@ export const createLesson = async (
 ): Promise<LessonResponse> => {
   await validateChapterAccess(ability, chapterId, AccessAction.UPDATE);
 
-  try {
-    return await prisma.lesson.create({
+  return prisma.lesson
+    .create({
       data: {
         chapterId,
         title: input.title,
@@ -222,15 +235,17 @@ export const createLesson = async (
         status: ContentStatus.DRAFT,
       },
       select: lessonSelect,
-    });
-  } catch (error) {
-    return handlePrismaError(error, {
-      uniqueFieldMessages: {
-        position: "Vị trí bài học đã tồn tại.",
-      },
-      uniqueConflictMessage: "Vị trí bài học đã tồn tại trong chương này.",
-    });
-  }
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueFieldMessages: {
+          position: "Vị trí bài học đã được sử dụng trong chương này.",
+        },
+        uniqueConflictMessage: "Bài học đã tồn tại hoặc bị trùng vị trí.",
+        foreignKeyMessage:
+          "Không thể tạo bài học do chương học liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -244,22 +259,25 @@ export const updateLesson = async (
 ): Promise<LessonResponse> => {
   const lesson = await findLesson(id, ability, AccessAction.UPDATE);
 
-  try {
-    return await prisma.lesson.update({
+  return prisma.lesson
+    .update({
       where: {
         id: lesson.id,
       },
       data: input,
       select: lessonSelect,
-    });
-  } catch (error) {
-    return handlePrismaError(error, {
-      uniqueFieldMessages: {
-        position: "Vị trí bài học đã tồn tại.",
-      },
-      uniqueConflictMessage: "Vị trí bài học đã tồn tại trong chương này.",
-    });
-  }
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueFieldMessages: {
+          position: "Vị trí bài học đã được sử dụng trong chương này.",
+        },
+        uniqueConflictMessage: "Thông tin bài học bị trùng lặp.",
+        foreignKeyMessage:
+          "Không thể cập nhật bài học do dữ liệu liên quan không hợp lệ.",
+        notFoundMessage: "Không tìm thấy bài học để cập nhật.",
+      }),
+    );
 };
 
 /*
@@ -272,41 +290,55 @@ export const deleteLesson = async (
 ): Promise<void> => {
   const lesson = await findLesson(id, ability, AccessAction.DELETE);
 
-  const lessonWithCounts = await prisma.lesson.findUnique({
-    where: {
-      id: lesson.id,
-    },
-    select: {
-      id: true,
+  const lessonWithCounts = await prisma.lesson
+    .findUnique({
+      where: {
+        id: lesson.id,
+      },
+      select: {
+        id: true,
 
-      _count: {
-        select: {
-          attachments: true,
-          progress: true,
+        _count: {
+          select: {
+            attachments: true,
+            progress: true,
+          },
         },
       },
-    },
-  });
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy bài học.",
+      }),
+    );
 
   if (!lessonWithCounts) {
-    throw AppError.notFound("Lesson not found");
+    throw AppError.notFound("Không tìm thấy bài học.");
   }
 
   if (lessonWithCounts._count.attachments > 0) {
     throw AppError.conflict(
-      "Please delete all attachments before deleting this lesson",
+      "Vui lòng xóa tất cả tài liệu đính kèm trước khi xóa bài học.",
     );
   }
 
   if (lessonWithCounts._count.progress > 0) {
     throw AppError.conflict(
-      "Cannot delete a lesson that has learning progress",
+      "Không thể xóa bài học đã có dữ liệu tiến độ học tập.",
     );
   }
 
-  await prisma.lesson.delete({
-    where: {
-      id: lesson.id,
-    },
-  });
+  await prisma.lesson
+    .delete({
+      where: {
+        id: lesson.id,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Không thể xóa bài học do vẫn còn dữ liệu liên quan.",
+        notFoundMessage: "Không tìm thấy bài học để xóa.",
+      }),
+    );
 };

@@ -4,7 +4,7 @@ import classNames from "classnames/bind";
 import DataTable, {
   type DataTableColumn,
   type DataTableSort,
-} from "@/components/DataTable";
+} from "@/components/data-display/DataTable";
 
 import type { ClassListItem } from "@/services/class";
 

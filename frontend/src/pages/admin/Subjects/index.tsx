@@ -1,31 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import classNames from "classnames/bind";
 
-import Pagination from "@/components/Pagination";
-import Loading from "@/components/Loading";
-import ErrorState from "@/components/ErrorState";
-import PageBreadcrumb from "@/components/PageBreadcrumb";
+import Pagination from "@/components/navigation/Pagination";
+import ErrorState from "@/components/feedback/ErrorState";
+import PageBreadcrumb from "@/components/navigation/PageBreadcrumb";
 
-import subjectApi, {
-  type GetSubjectsResponse,
-  type SubjectSortBy,
-} from "@/services/subject";
+import subjectApi, { type SubjectSortBy } from "@/services/subject";
 
 import type { Subject } from "@/interfaces/subject";
 import type { SortOrder } from "@/interfaces/common";
 
-import useDebouncedSearch from "@/hooks/useDebouncedSearch";
+import useApiQuery from "@/hooks/useApiQuery";
+import useListParams from "@/hooks/useListParams";
 
 import Toolbar, { type SubjectSortOption } from "./components/Toolbar";
 import CardGrid from "./components/CardGrid";
-import AddModal from "./components/AddModal";
+import SubjectModal from "./components/SubjectModal";
 
 import styles from "./Subjects.module.scss";
 
 const cx = classNames.bind(styles);
 
 const PAGE_SIZE = 6;
+
+type SubjectFilters = {
+  sortOption: SubjectSortOption;
+};
 
 const INITIAL_SORT: SubjectSortOption = "newest";
 
@@ -63,121 +65,62 @@ function getSortParams(sort: SubjectSortOption): {
 
 export default function Subjects() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [result, setResult] = useState<GetSubjectsResponse | null>(null);
+  const list = useListParams<SubjectFilters>({
+    pageSize: PAGE_SIZE,
+    debounceMs: 400,
+    initialFilters: {
+      sortOption: INITIAL_SORT,
+    },
+  });
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showSubjectModal, setShowSubjectModal] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<SubjectSortOption>(INITIAL_SORT);
-
-  const requestIdRef = useRef(0);
-
   /*
-   * ==================== FETCH SUBJECTS ====================
+   * ==================== SUBJECT QUERY ====================
    */
 
-  const fetchSubjects = useCallback(
-    async (page: number, keyword: string, sortOption: SubjectSortOption) => {
-      const requestId = ++requestIdRef.current;
+  const queryParams = {
+    page: list.page,
+    limit: list.pageSize,
+    search: list.debouncedSearch.trim(),
+    sort: list.filters.sortOption,
+  };
 
-      setLoading(true);
-      setError("");
+  const subjectsQuery = useApiQuery(
+    ["subjects"],
+    queryParams,
+    () => {
+      const { sortBy, sortOrder } = getSortParams(list.filters.sortOption);
 
-      try {
-        const { sortBy, sortOrder } = getSortParams(sortOption);
-
-        const response = await subjectApi.getSubjects({
-          page,
-          limit: PAGE_SIZE,
-          search: keyword.trim() || undefined,
-          sortBy,
-          sortOrder,
-        });
-
-        if (requestId !== requestIdRef.current) return;
-
-        setSubjects(response.subjects);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-      } catch {
-        if (requestId === requestIdRef.current) {
-          setError("Không thể tải danh sách môn học.");
-        }
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
+      return subjectApi.getSubjects({
+        page: list.page,
+        limit: list.pageSize,
+        search: list.debouncedSearch.trim() || undefined,
+        sortBy,
+        sortOrder,
+      });
     },
-    [],
+    {
+      placeholderData: (previousData) => previousData,
+    },
   );
 
-  /*
-   * ==================== DEBOUNCED SEARCH ====================
-   */
+  const subjects = subjectsQuery.data?.subjects ?? [];
+  const result = subjectsQuery.data ?? null;
 
-  const debouncedSearch = useDebouncedSearch((keyword: string) => {
-    void fetchSubjects(1, keyword, sort);
-  }, 400);
+  const loading = subjectsQuery.isPending;
 
-  /*
-   * ==================== INITIAL DATA ====================
-   */
-
-  useEffect(() => {
-    let cancelled = false;
-    const requestId = ++requestIdRef.current;
-
-    const loadInitialSubjects = async () => {
-      try {
-        const response = await subjectApi.getSubjects({
-          page: 1,
-          limit: PAGE_SIZE,
-          sortBy: "createdAt",
-          sortOrder: "desc",
-        });
-
-        if (cancelled || requestId !== requestIdRef.current) return;
-
-        setSubjects(response.subjects);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-      } catch {
-        if (!cancelled && requestId === requestIdRef.current) {
-          setError("Không thể tải danh sách môn học.");
-        }
-      } finally {
-        if (!cancelled && requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void loadInitialSubjects();
-
-    return () => {
-      cancelled = true;
-      requestIdRef.current += 1;
-      debouncedSearch.cancel();
-    };
-  }, [debouncedSearch]);
+  const error = subjectsQuery.isError ? "Không thể tải danh sách môn học." : "";
 
   /*
    * ==================== SEARCH ====================
    */
 
   const handleSearchChange = (value: string) => {
-    setSearch(value);
-    setCurrentPage(1);
-
-    debouncedSearch(value);
+    list.setSearch(value);
   };
 
   /*
@@ -185,71 +128,54 @@ export default function Subjects() {
    */
 
   const handleSortChange = (value: SubjectSortOption) => {
-    debouncedSearch.cancel();
-
-    setSort(value);
-    setCurrentPage(1);
-
-    void fetchSubjects(1, search, value);
+    list.updateFilter("sortOption", value);
   };
 
   /*
    * ==================== PAGINATION ====================
    */
 
-  const handlePageChange = useCallback(
-    (page: number) => {
-      const totalPages = result?.pagination.totalPages ?? 1;
+  const handlePageChange = (page: number) => {
+    const totalPages = result?.pagination.totalPages ?? 1;
 
-      if (page < 1 || page > totalPages || page === currentPage) {
-        return;
-      }
+    if (page < 1 || page > totalPages || page === list.page) {
+      return;
+    }
 
-      debouncedSearch.cancel();
-
-      setCurrentPage(page);
-
-      void fetchSubjects(page, search, sort);
-    },
-    [
-      result?.pagination.totalPages,
-      currentPage,
-      debouncedSearch,
-      fetchSubjects,
-      search,
-      sort,
-    ],
-  );
+    list.setPage(page);
+  };
 
   /*
    * ==================== RETRY ====================
    */
 
   const handleRetry = () => {
-    void fetchSubjects(currentPage, search, sort);
+    void subjectsQuery.refetch();
   };
 
   /*
-   * ==================== SUBJECT MODAL ====================
+   * ==================== ADD / EDIT SUBJECT ====================
    */
 
   const handleOpenCreateModal = () => {
     setSelectedSubject(null);
-    setShowAddModal(true);
+    setShowSubjectModal(true);
   };
 
   const handleEditSubject = (subject: Subject) => {
     setSelectedSubject(subject);
-    setShowAddModal(true);
+    setShowSubjectModal(true);
   };
 
   const handleCloseModal = () => {
-    setShowAddModal(false);
+    setShowSubjectModal(false);
     setSelectedSubject(null);
   };
 
   const handleSubjectSuccess = () => {
-    void fetchSubjects(currentPage, search, sort);
+    void queryClient.invalidateQueries({
+      queryKey: ["subjects"],
+    });
   };
 
   /*
@@ -266,6 +192,7 @@ export default function Subjects() {
 
   return (
     <main className={cx("wrapper")}>
+      {/* BREADCRUMB */}
       <PageBreadcrumb
         items={[
           {
@@ -277,45 +204,51 @@ export default function Subjects() {
         ]}
       />
 
+      {/* TOOLBAR */}
       <Toolbar
-        search={search}
-        sort={sort}
+        search={list.search}
+        sort={list.filters.sortOption}
         onSearchChange={handleSearchChange}
         onSortChange={handleSortChange}
         onAddSubject={handleOpenCreateModal}
       />
 
+      {/* SUBJECT LIST */}
       <section className={cx("list-container")}>
-        {loading && !result ? (
-          <Loading />
-        ) : (
-          <CardGrid
-            subjects={subjects}
-            loading={loading}
-            onEdit={handleEditSubject}
-            onSelectGrade={handleSelectGrade}
-          />
-        )}
+        <CardGrid
+          subjects={subjects}
+          loading={loading}
+          onEdit={handleEditSubject}
+          onSelectGrade={handleSelectGrade}
+        />
 
         {error && (
-          <ErrorState message={error} onRetry={handleRetry} loading={loading} />
+          <ErrorState
+            message={error}
+            onRetry={handleRetry}
+            loading={subjectsQuery.isFetching}
+          />
         )}
       </section>
 
+      {/* PAGINATION */}
       {result && result.pagination.total > 0 && (
         <Pagination
-          currentPage={currentPage}
+          currentPage={list.page}
           totalPages={result.pagination.totalPages}
           totalItems={result.pagination.total}
-          pageSize={result.pagination.limit}
+          pageSize={list.pageSize}
+          pageSizeOptions={[6, 9, 12]}
           itemLabel="môn học"
           ariaLabel="Phân trang môn học"
           onPageChange={handlePageChange}
+          onPageSizeChange={list.setPageSize}
         />
       )}
 
-      {showAddModal && (
-        <AddModal
+      {/* ADD / EDIT SUBJECT MODAL */}
+      {showSubjectModal && (
+        <SubjectModal
           key={selectedSubject?.id ?? "create"}
           subject={selectedSubject}
           onClose={handleCloseModal}

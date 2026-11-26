@@ -18,7 +18,7 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   return res.status(500).json({
     code: 500,
     success: false,
-    message: "Internal server error",
+    message: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
     time: new Date().toISOString(),
   });
 };

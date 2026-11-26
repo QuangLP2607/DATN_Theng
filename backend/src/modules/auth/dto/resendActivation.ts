@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { normalizedEmailSchema } from "../../../utils/zod";
+import { emailSchema } from "../../../utils/zod";
 
 export const resendActivationSchema = z
   .object({
-    email: normalizedEmailSchema,
+    email: emailSchema,
   })
   .strict();
 

@@ -34,13 +34,7 @@ const subjectGradeApi = {
       },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.subjectGrades)) {
-      throw new Error("Dữ liệu danh sách khối lớp không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async getSubjectGradeById(id: string): Promise<SubjectGradeDetail> {
@@ -48,13 +42,7 @@ const subjectGradeApi = {
       `/subject-grades/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không tìm thấy khối lớp của môn học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 };
 

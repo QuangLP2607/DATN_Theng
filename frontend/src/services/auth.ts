@@ -10,6 +10,7 @@ import apiClient from "./apiClient";
 export interface SignInPayload {
   email: string;
   password: string;
+  role: Role;
 }
 
 export interface SignInResponse {
@@ -28,7 +29,6 @@ export type CreateAccountResponse = User;
 export interface ActivateAccountPayload {
   token: string;
   password: string;
-  confirmPassword: string;
 }
 
 /*

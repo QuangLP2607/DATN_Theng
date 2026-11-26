@@ -1,181 +1,232 @@
-import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
+
+import Icon, { type IconName } from "@/components/common/Icon";
+
+import type { ChapterListItem } from "@/interfaces/chapter";
+import type { LessonListItem, LessonType } from "@/interfaces/lesson";
 
 import styles from "./Sidebar.module.scss";
 
 const cx = classNames.bind(styles);
 
-interface Lesson {
-  id: string;
-  title: string;
-  duration: number;
-  icon: string;
-  completed: boolean;
+interface SidebarProps {
+  courseTitle: string;
+  className: string;
+  chapters: ChapterListItem[];
+  lessons: Record<string, LessonListItem[]>;
+  selectedLessonId: string | null;
+  collapsedChapters: string[];
+  open: boolean;
+  totalLessons: number;
+  onToggle: () => void;
+  onToggleChapter: (chapterId: string) => void;
+  onSelectLesson: (lessonId: string, chapterId: string) => void;
 }
 
-interface Chapter {
-  id: string;
-  title: string;
-  lessons: Lesson[];
-}
+const LESSON_TYPE_LABELS: Record<LessonType, string> = {
+  VIDEO: "Video",
+  PDF: "PDF",
+  SLIDE: "Slide",
+  TEXT: "Văn bản",
+};
 
-const chapters: Chapter[] = [
-  {
-    id: "chapter-1",
-    title: "Chương 1: Hàm số",
-    lessons: [
-      {
-        id: "lesson-1",
-        title: "Bài 1: Khái niệm hàm số",
-        duration: 15,
-        icon: "lucide:video",
-        completed: true,
-      },
-      {
-        id: "lesson-2",
-        title: "Bài 2: Đồ thị hàm số",
-        duration: 20,
-        icon: "lucide:video",
-        completed: true,
-      },
-      {
-        id: "lesson-3",
-        title: "Bài 3: Hàm đồng biến, nghịch biến",
-        duration: 18,
-        icon: "lucide:chart-column",
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: "chapter-2",
-    title: "Chương 2: Đạo hàm",
-    lessons: [
-      {
-        id: "lesson-4",
-        title: "Bài 1: Định nghĩa đạo hàm",
-        duration: 22,
-        icon: "lucide:video",
-        completed: false,
-      },
-      {
-        id: "lesson-5",
-        title: "Bài 2: Quy tắc tính đạo hàm",
-        duration: 25,
-        icon: "lucide:file-text",
-        completed: false,
-      },
-      {
-        id: "lesson-6",
-        title: "Bài 3: Ứng dụng đạo hàm",
-        duration: 20,
-        icon: "lucide:video",
-        completed: false,
-      },
-    ],
-  },
-  {
-    id: "chapter-3",
-    title: "Chương 3: Giới hạn",
-    lessons: [
-      {
-        id: "lesson-7",
-        title: "Bài 1: Giới hạn của dãy số",
-        duration: 18,
-        icon: "lucide:chart-column",
-        completed: false,
-      },
-      {
-        id: "lesson-8",
-        title: "Bài 2: Giới hạn của hàm số",
-        duration: 24,
-        icon: "lucide:file-text",
-        completed: false,
-      },
-    ],
-  },
-];
+const LESSON_TYPE_ICONS: Record<LessonType, IconName> = {
+  VIDEO: "play",
+  PDF: "fileText",
+  SLIDE: "library",
+  TEXT: "fileText",
+};
 
-export default function Sidebar() {
+function Sidebar({
+  courseTitle,
+  className,
+  chapters,
+  lessons,
+  selectedLessonId,
+  collapsedChapters,
+  open,
+  totalLessons,
+  onToggle,
+  onToggleChapter,
+  onSelectLesson,
+}: SidebarProps) {
   return (
-    <aside className={cx("wrapper")}>
-      <div className={cx("class-header")}>
-        <Icon className={cx("class-icon")} icon="lucide:ruler" />
+    <aside className={cx("sidebar", { "sidebar--closed": !open })}>
+      {/* Header */}
+      <header className={cx("sidebar__header")}>
+        <div className={cx("header-top")}>
+          <div className={cx("header-label")}>
+            <Icon name="library" />
+            <span>LEARNING SPACE</span>
+          </div>
 
-        <div className={cx("class-info")}>
-          <div className={cx("class-name")}>Toán học 11</div>
-          <div className={cx("teacher")}>Trần Thị Bình</div>
+          <button
+            type="button"
+            className={cx("sidebar__toggle")}
+            onClick={onToggle}
+            aria-label="Đóng danh sách bài giảng"
+            title="Thu gọn nội dung học"
+          >
+            <Icon name="sidebarClose" />
+          </button>
         </div>
-      </div>
 
-      <div className={cx("progress-bar")}>
-        <div className={cx("progress-fill")} style={{ width: "25%" }} />
-      </div>
+        <div className={cx("course-info")}>
+          <h2>{courseTitle}</h2>
 
-      <div className={cx("chapters")}>
-        {chapters.map((chapter) => (
-          <div key={chapter.id} className={cx("chapter")}>
-            <div className={cx("chapter-title")}>{chapter.title}</div>
+          <p className={cx("class-info")}>
+            <Icon name="users" />
+            <span>{className}</span>
+          </p>
+        </div>
 
-            <div className={cx("lessons")}>
-              {chapter.lessons.map((lesson) => (
-                <div
-                  key={lesson.id}
-                  className={cx("lesson", {
-                    active: lesson.id === "lesson-1",
+        <div className={cx("course-summary")}>
+          <div className={cx("summary-item")}>
+            <Icon name="notebook" />
+            <span>{chapters.length} chương</span>
+          </div>
+
+          <span className={cx("summary-divider")} />
+
+          <div className={cx("summary-item")}>
+            <Icon name="play" />
+            <span>{totalLessons} bài học</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Curriculum */}
+      <div className={cx("curriculum")}>
+        <div className={cx("curriculum__heading")}>
+          <span>LỘ TRÌNH HỌC</span>
+          <span className={cx("curriculum__count")}>
+            {String(chapters.length).padStart(2, "0")}
+          </span>
+        </div>
+
+        {chapters.length === 0 ? (
+          <div className={cx("curriculum__empty")}>
+            <div className={cx("empty-icon")}>
+              <Icon name="library" />
+            </div>
+
+            <p>Chưa có chương học nào</p>
+            <span>Nội dung khóa học sẽ được cập nhật sớm.</span>
+          </div>
+        ) : (
+          <div className={cx("chapter-list")}>
+            {chapters.map((chapter, chapterIndex) => {
+              const chapterLessons = lessons[chapter.id] ?? [];
+              const collapsed = collapsedChapters.includes(chapter.id);
+
+              const chapterHasActiveLesson = chapterLessons.some(
+                (lesson) => lesson.id === selectedLessonId,
+              );
+
+              return (
+                <section
+                  className={cx("chapter", {
+                    "chapter--active": chapterHasActiveLesson,
                   })}
+                  key={chapter.id}
                 >
                   <button
                     type="button"
-                    className={cx("lesson-button")}
-                    aria-current={lesson.id === "lesson-1" ? "true" : undefined}
+                    className={cx("chapter__header")}
+                    onClick={() => onToggleChapter(chapter.id)}
+                    aria-expanded={!collapsed}
                   >
-                    <Icon
-                      className={cx("lesson-icon")}
-                      icon={lesson.icon}
-                      aria-hidden="true"
-                    />
+                    <span className={cx("chapter__number")}>
+                      {String(chapterIndex + 1).padStart(2, "0")}
+                    </span>
 
-                    <span className={cx("lesson-content")}>
-                      <span className={cx("lesson-title")}>{lesson.title}</span>
+                    <span className={cx("chapter__info")}>
+                      <span className={cx("chapter__title")}>
+                        {chapter.title}
+                      </span>
 
-                      <span className={cx("duration")}>
-                        {lesson.duration} phút
+                      <span className={cx("chapter__meta")}>
+                        {chapterLessons.length} bài học
                       </span>
                     </span>
-                  </button>
 
-                  <button
-                    type="button"
-                    className={cx("complete-button", {
-                      completed: lesson.completed,
-                    })}
-                    aria-label={
-                      lesson.completed
-                        ? `Bỏ đánh dấu hoàn thành: ${lesson.title}`
-                        : `Đánh dấu hoàn thành: ${lesson.title}`
-                    }
-                  >
                     <Icon
-                      icon={
-                        lesson.completed
-                          ? "lucide:check"
-                          : "lucide:circle-question-mark"
-                      }
-                      aria-hidden="true"
+                      className={cx("chapter__chevron", {
+                        "chapter__chevron--expanded": !collapsed,
+                      })}
+                      name="chevronDown"
                     />
                   </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
 
-      <button type="button" className={cx("back-button")}>
-        <Icon icon="lucide:arrow-left" aria-hidden="true" />
-        Danh sách lớp học
-      </button>
+                  {!collapsed && (
+                    <div className={cx("lesson-list")}>
+                      {chapterLessons.length === 0 ? (
+                        <div className={cx("lesson-empty")}>
+                          <Icon name="fileText" />
+                          <span>Chưa có bài học</span>
+                        </div>
+                      ) : (
+                        chapterLessons.map((lesson, lessonIndex) => {
+                          const active = lesson.id === selectedLessonId;
+
+                          return (
+                            <button
+                              type="button"
+                              key={lesson.id}
+                              className={cx("lesson", {
+                                "lesson--active": active,
+                              })}
+                              onClick={() =>
+                                onSelectLesson(lesson.id, chapter.id)
+                              }
+                              aria-current={active ? "page" : undefined}
+                            >
+                              <span
+                                className={cx("lesson__icon", {
+                                  "lesson__icon--active": active,
+                                })}
+                              >
+                                <Icon name={LESSON_TYPE_ICONS[lesson.type]} />
+                              </span>
+
+                              <span className={cx("lesson__info")}>
+                                <span className={cx("lesson__title")}>
+                                  {lesson.title}
+                                </span>
+
+                                <span className={cx("lesson__meta")}>
+                                  {LESSON_TYPE_LABELS[lesson.type]}
+                                  {lesson.duration
+                                    ? ` · ${lesson.duration} phút`
+                                    : ""}
+                                </span>
+                              </span>
+
+                              <span
+                                className={cx("lesson__index", {
+                                  "lesson__index--active": active,
+                                })}
+                              >
+                                {active ? (
+                                  <Icon name="success" />
+                                ) : (
+                                  String(lessonIndex + 1).padStart(2, "0")
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }
+
+export default Sidebar;

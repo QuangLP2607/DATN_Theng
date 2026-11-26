@@ -1,14 +1,17 @@
 import { z } from "zod";
 
+import {
+  positiveIntegerSchema,
+  stringSchema,
+  uuidSchema,
+} from "../../../utils/zod";
+
 export const createClassSchema = z
   .object({
-    courseId: z.string().uuid(),
-
-    name: z.string().trim().min(1).max(255),
-    code: z.string().trim().min(1).max(50),
-
+    courseId: uuidSchema,
+    name: stringSchema("Name", 1, 255),
+    code: stringSchema("Code", 1, 50),
     maxStudents: z.coerce.number().int().positive().nullable().optional(),
-
     startAt: z.coerce.date().nullable().optional(),
     endAt: z.coerce.date().nullable().optional(),
   })

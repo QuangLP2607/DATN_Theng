@@ -1,12 +1,11 @@
 import { z } from "zod";
 
-export const lessonIdParamsSchema = z.object({
-  lessonId: z.string().uuid("Lesson ID không hợp lệ."),
-});
+import { uuidParamSchema } from "../../../utils/zod";
 
-export const attachmentIdParamsSchema = z.object({
-  id: z.string().uuid("Attachment ID không hợp lệ."),
-});
+export const lessonIdParamsSchema = uuidParamSchema("lessonId");
 
-export type LessonIdParams = z.infer<typeof lessonIdParamsSchema>;
-export type AttachmentIdParams = z.infer<typeof attachmentIdParamsSchema>;
+export const attachmentIdParamsSchema = uuidParamSchema("id");
+
+export type LessonIdParamsDto = z.infer<typeof lessonIdParamsSchema>;
+
+export type AttachmentIdParamsDto = z.infer<typeof attachmentIdParamsSchema>;

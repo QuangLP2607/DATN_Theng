@@ -15,6 +15,7 @@ import chapterRoutes from "./modules/chapter/router";
 import lessonRoutes from "./modules/lesson/router";
 import lessonAttachmentRoutes from "./modules/lesson-attachment/router";
 import classRoutes from "./modules/class/router";
+import aiRoutes from "./modules/ai/router";
 
 const app = express();
 
@@ -51,6 +52,7 @@ app.use("/api/classes", classRoutes);
 app.use("/api", chapterRoutes);
 app.use("/api", lessonRoutes);
 app.use("/api", lessonAttachmentRoutes);
+app.use("/api/ai", aiRoutes);
 
 /*
  * 404

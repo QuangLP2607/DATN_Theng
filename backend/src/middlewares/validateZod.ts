@@ -35,7 +35,7 @@ export const validateZod = (schemas: ValidationSchemas) => {
           if (issue.code === "unrecognized_keys") {
             return issue.keys.map((key) => ({
               field: [...issue.path, key].join("."),
-              message: "Unrecognized key",
+              message: "Trường dữ liệu không được hỗ trợ.",
             }));
           }
 
@@ -47,7 +47,7 @@ export const validateZod = (schemas: ValidationSchemas) => {
           ];
         });
 
-        next(AppError.badRequest("Validation failed", details));
+        next(AppError.badRequest("Dữ liệu gửi lên không hợp lệ.", details));
         return;
       }
 

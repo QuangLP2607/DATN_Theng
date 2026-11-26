@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { passwordSchema } from "../../../utils/zod";
+import { passwordSchema, stringSchema } from "../../../utils/zod";
 
 export const activateAccountSchema = z
   .object({

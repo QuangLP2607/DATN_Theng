@@ -1,4 +1,6 @@
-import StatCard, { type StatCardVariant } from "@/components/StatCard";
+import StatCard, {
+  type StatCardVariant,
+} from "@/components/data-display/StatCard";
 
 import classNames from "classnames/bind";
 

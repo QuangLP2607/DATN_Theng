@@ -1,5 +1,7 @@
 import Redis from "ioredis";
 
+const RETRY_INTERVAL = 5000;
+
 const redis = new Redis({
   host: process.env.REDIS_HOST || "localhost",
   port: Number(process.env.REDIS_PORT || 6379),
@@ -9,48 +11,79 @@ const redis = new Redis({
   enableReadyCheck: false,
   maxRetriesPerRequest: 1,
   enableOfflineQueue: false,
-  connectTimeout: 10000,
+  connectTimeout: 5000,
 
-  retryStrategy(times) {
-    return Math.min(times * 500, 3000);
-  },
+  // Disable ioredis automatic reconnect.
+  // Reconnection is handled by connectRedis().
+  retryStrategy: () => null,
 });
 
-redis.on("connect", () => {
+// ==============================
+// Redis Events
+// ==============================
+
+redis.on("ready", () => {
   console.log("[Redis] Connected");
 });
 
-redis.on("ready", () => {
-  console.log("[Redis] Ready");
-});
+// Prevent repeated error logs.
+// Errors are handled centrally inside connectRedis().
+redis.on("error", () => {});
 
-redis.on("error", (error) => {
-  console.error("[Redis] Error:", error.message);
-});
+// ==============================
+// Helpers
+// ==============================
 
-redis.on("close", () => {
-  console.log("[Redis] Connection closed");
-});
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+// ==============================
+// Connect Redis
+// ==============================
 
 export const connectRedis = async (): Promise<void> => {
-  try {
-    console.log("[Redis] Connecting...");
+  console.log("[Redis] Connecting...");
 
-    await redis.connect();
+  let hasLoggedUnavailable = false;
 
-    console.log("[Redis] Sending PING...");
+  while (true) {
+    try {
+      if (redis.status === "wait" || redis.status === "end") {
+        await redis.connect();
+      }
 
-    const result = await redis.ping();
+      const result = await redis.ping();
 
-    if (result !== "PONG") {
-      throw new Error("Unexpected Redis PING response");
+      if (result !== "PONG") {
+        throw new Error("Unexpected Redis PING response");
+      }
+
+      console.log("[Redis] Connection successful");
+
+      return;
+    } catch {
+      // Close failed connection before retrying
+      redis.disconnect();
+
+      if (!hasLoggedUnavailable) {
+        console.warn(
+          `[Redis] Redis unavailable. Retrying every ${RETRY_INTERVAL / 1000} seconds...`,
+        );
+
+        hasLoggedUnavailable = true;
+      }
+
+      await sleep(RETRY_INTERVAL);
     }
-
-    console.log("[Redis] Connection successful");
-  } catch (error) {
-    console.error("[Redis] Connection failed:", error);
-    throw error;
   }
+};
+
+// ==============================
+// Redis Status
+// ==============================
+
+export const isRedisConnected = (): boolean => {
+  return redis.status === "ready";
 };
 
 export default redis;

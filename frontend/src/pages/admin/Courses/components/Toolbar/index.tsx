@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
 
-import Select, { type SelectOption } from "@/components/Select";
+import Select, { type SelectOption } from "@/components/common/Select";
 
 import type { Subject } from "@/interfaces/subject";
 import type { GradeLevel } from "@/interfaces/subjectGrade";

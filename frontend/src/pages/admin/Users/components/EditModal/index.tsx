@@ -1,10 +1,12 @@
-import { useId, useState, type FormEvent } from "react";
-import { Icon } from "@iconify/react";
+import { useId, useState } from "react";
 import classNames from "classnames/bind";
 
-import Modal from "@/components/Modal";
+import Icon from "@/components/common/Icon";
+import Input from "@/components/common/Input";
+import Modal, { ModalAction } from "@/components/feedback/Modal";
+import Alert, { type AlertData } from "@/components/feedback/Alert";
 
-import type { UserListItem } from "@/services/users";
+import type { User } from "@/interfaces/user";
 import userApi from "@/services/users";
 
 import styles from "./EditModal.module.scss";
@@ -12,10 +14,12 @@ import styles from "./EditModal.module.scss";
 const cx = classNames.bind(styles);
 
 interface EditModalProps {
-  user: UserListItem;
+  user: User;
   onClose: () => void;
   onSuccess: () => void;
 }
+
+type FormSubmitHandler = NonNullable<React.ComponentProps<"form">["onSubmit"]>;
 
 export default function EditModal({
   user,
@@ -23,13 +27,17 @@ export default function EditModal({
   onSuccess,
 }: EditModalProps) {
   const id = useId();
-  const nameId = `${id}-name`;
+  const formId = `${id}-form`;
 
   const [name, setName] = useState(user.name);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [alert, setAlert] = useState<AlertData | null>(null);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const clearAlert = () => {
+    setAlert(null);
+  };
+
+  const handleSubmit: FormSubmitHandler = async (event) => {
     event.preventDefault();
 
     if (loading) return;
@@ -37,12 +45,19 @@ export default function EditModal({
     const trimmedName = name.trim();
 
     if (!trimmedName) {
-      setError("Vui lòng nhập họ và tên.");
+      setAlert({
+        type: "error",
+        title: "Dữ liệu không hợp lệ",
+        content: "Vui lòng nhập họ và tên.",
+        duration: 4000,
+      });
       return;
     }
 
+    if (trimmedName === user.name) return;
+
+    setAlert(null);
     setLoading(true);
-    setError("");
 
     try {
       await userApi.updateUser(user.id, {
@@ -51,105 +66,111 @@ export default function EditModal({
 
       onSuccess();
       onClose();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể cập nhật thông tin người dùng.",
-      );
+    } catch (error) {
+      setAlert({
+        type: "error",
+        title: "Cập nhật thất bại",
+        content:
+          error instanceof Error
+            ? error.message
+            : "Không thể cập nhật thông tin người dùng.",
+        duration: 4000,
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <Modal
-      title="Chỉnh sửa người dùng"
-      description="Cập nhật thông tin người dùng."
-      onClose={onClose}
-      loading={loading}
-    >
-      <form className={cx("form")} onSubmit={handleSubmit}>
-        <div className={cx("field")}>
-          <label htmlFor={nameId}>Họ và tên</label>
+  const handleNameChange = (value: string) => {
+    setName(value);
 
-          <input
-            id={nameId}
+    if (alert) {
+      clearAlert();
+    }
+  };
+
+  const roleLabel =
+    user.role === "STUDENT"
+      ? "Học sinh"
+      : user.role === "TEACHER"
+        ? "Giáo viên"
+        : "Quản trị viên";
+
+  const footer = (
+    <>
+      <ModalAction variant="secondary" onClick={onClose} disabled={loading}>
+        Hủy
+      </ModalAction>
+
+      <ModalAction
+        type="submit"
+        form={formId}
+        disabled={loading || name.trim() === user.name}
+      >
+        {loading ? (
+          <>
+            <Icon
+              name="refresh"
+              className={cx("loading-icon")}
+              aria-hidden="true"
+            />
+            Đang lưu...
+          </>
+        ) : (
+          <>
+            <Icon name="success" aria-hidden="true" />
+            Lưu thay đổi
+          </>
+        )}
+      </ModalAction>
+    </>
+  );
+
+  return (
+    <>
+      <Modal
+        title="Chỉnh sửa người dùng"
+        description="Cập nhật thông tin người dùng."
+        onClose={onClose}
+        loading={loading}
+        footer={footer}
+      >
+        <form id={formId} className={cx("form")} onSubmit={handleSubmit}>
+          <Input
+            label="Họ và tên"
             type="text"
             value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError("");
-            }}
+            onChange={(event) => handleNameChange(event.target.value)}
             placeholder="Nhập họ và tên"
             maxLength={100}
             autoFocus
+            autoComplete="name"
             disabled={loading}
             required
+            containerClassName={cx("field")}
           />
 
-          <span className={cx("hint")}>{name.length}/100 ký tự</span>
-        </div>
-
-        <div className={cx("field")}>
-          <label>Email</label>
-          <input type="email" value={user.email} disabled readOnly />
-        </div>
-
-        <div className={cx("field")}>
-          <label>Vai trò</label>
-          <input
-            type="text"
-            value={
-              user.role === "STUDENT"
-                ? "Học sinh"
-                : user.role === "TEACHER"
-                  ? "Giáo viên"
-                  : "Quản trị viên"
-            }
+          <Input
+            label="Email"
+            type="email"
+            value={user.email}
             disabled
             readOnly
+            containerClassName={cx("field")}
           />
-        </div>
 
-        {error && (
-          <p className={cx("error")} role="alert">
-            {error}
-          </p>
-        )}
+          <Input
+            label="Vai trò"
+            type="text"
+            value={roleLabel}
+            disabled
+            readOnly
+            containerClassName={cx("field")}
+          />
+        </form>
+      </Modal>
 
-        <div className={cx("footer")}>
-          <button
-            className={cx("cancel-button")}
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-          >
-            Hủy
-          </button>
-
-          <button
-            className={cx("submit-button")}
-            type="submit"
-            disabled={loading || name.trim() === user.name}
-          >
-            {loading ? (
-              <>
-                <Icon
-                  icon="lucide:loader-circle"
-                  className={cx("loading-icon")}
-                />
-                Đang lưu...
-              </>
-            ) : (
-              <>
-                <Icon icon="lucide:save" />
-                Lưu thay đổi
-              </>
-            )}
-          </button>
-        </div>
-      </form>
-    </Modal>
+      {alert && <Alert alert={alert} clearAlert={clearAlert} />}
+    </>
   );
 }

@@ -107,19 +107,26 @@ export const getSubjects = async (
     [sortBy]: order,
   };
 
-  const [subjects, total] = await prisma.$transaction([
-    prisma.subject.findMany({
-      where,
-      select: subjectSelect,
-      orderBy: [orderBy, { id: "asc" }],
-      skip,
-      take: limit,
-    }),
+  const [subjects, total] = await prisma
+    .$transaction([
+      prisma.subject.findMany({
+        where,
+        select: subjectSelect,
+        orderBy: [orderBy, { id: "asc" }],
+        skip,
+        take: limit,
+      }),
 
-    prisma.subject.count({
-      where,
-    }),
-  ]);
+      prisma.subject.count({
+        where,
+      }),
+    ])
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu liên quan đến môn học không hợp lệ.",
+        notFoundMessage: "Không tìm thấy dữ liệu môn học.",
+      }),
+    );
 
   const pagination: Pagination = {
     total,
@@ -144,23 +151,25 @@ export const getSubjectById = async (
 ): Promise<SubjectResponse> => {
   const accessWhere = getSubjectAccessWhere(ability, AccessAction.READ);
 
-  const subject = await prisma.subject.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: subjectSelect,
-  });
+  const subject = await prisma.subject
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: subjectSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy môn học.",
+      }),
+    );
 
   if (!subject) {
-    throw AppError.notFound("Subject not found");
+    throw AppError.notFound("Không tìm thấy môn học.");
   }
 
   return subject;
 };
-
-/*
- * -------------------- CREATE SUBJECT --------------------
- */
 
 /*
  * -------------------- CREATE SUBJECT --------------------
@@ -195,15 +204,18 @@ export const createSubject = async (
 
       return subject;
     });
-  } catch (error) {
+  } catch (error: unknown) {
     return handlePrismaError(error, {
       uniqueFieldMessages: {
-        code: "Mã môn học đã tồn tại.",
+        code: "Mã môn học đã được sử dụng.",
       },
-      uniqueConflictMessage: "Thông tin môn học đã tồn tại.",
+      uniqueConflictMessage: "Môn học đã tồn tại.",
+      foreignKeyMessage:
+        "Không thể tạo môn học do dữ liệu liên quan không hợp lệ.",
     });
   }
 };
+
 /*
  * -------------------- UPDATE SUBJECT --------------------
  */
@@ -224,7 +236,7 @@ export const updateSubject = async (
     });
 
     if (result.count !== 1) {
-      throw AppError.notFound("Subject not found");
+      throw AppError.notFound("Không tìm thấy môn học.");
     }
 
     const updatedSubject = await prisma.subject.findFirst({
@@ -235,20 +247,23 @@ export const updateSubject = async (
     });
 
     if (!updatedSubject) {
-      throw AppError.notFound("Subject not found");
+      throw AppError.notFound("Không tìm thấy môn học.");
     }
 
     return updatedSubject;
-  } catch (error) {
+  } catch (error: unknown) {
     if (error instanceof AppError) {
       throw error;
     }
 
     return handlePrismaError(error, {
       uniqueFieldMessages: {
-        code: "Mã môn học đã tồn tại.",
+        code: "Mã môn học đã được sử dụng.",
       },
-      uniqueConflictMessage: "Thông tin môn học đã tồn tại.",
+      uniqueConflictMessage: "Thông tin môn học bị trùng lặp.",
+      foreignKeyMessage:
+        "Không thể cập nhật môn học do dữ liệu liên quan không hợp lệ.",
+      notFoundMessage: "Không tìm thấy môn học để cập nhật.",
     });
   }
 };

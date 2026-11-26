@@ -1,29 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Icon } from "@iconify/react";
+import { useQueryClient } from "@tanstack/react-query";
 import classNames from "classnames/bind";
 
-import Loading from "@/components/Loading";
-import ErrorState from "@/components/ErrorState";
-import PageBreadcrumb from "@/components/PageBreadcrumb";
-import Pagination from "@/components/Pagination";
+import Loading from "@/components/feedback/Loading";
+import ErrorState from "@/components/feedback/ErrorState";
+import DataState from "@/components/data-display/DataState";
+import PageBreadcrumb from "@/components/navigation/PageBreadcrumb";
+import Pagination from "@/components/navigation/Pagination";
 
 import subjectGradeApi from "@/services/subjectGrade";
-import courseApi, {
-  type CourseListItem,
-  type CourseSortBy,
-} from "@/services/course";
+import courseApi, { type CourseListItem } from "@/services/course";
 
 import type { SubjectGradeDetail } from "@/interfaces/subjectGrade";
 import type { CourseStatus } from "@/interfaces/course";
-import type { SortOrder } from "@/interfaces/common";
 
-import useDebouncedSearch from "@/hooks/useDebouncedSearch";
+import useApiQuery from "@/hooks/useApiQuery";
+import useListParams from "@/hooks/useListParams";
 
 import Header from "./components/Header";
 import Toolbar, { type CourseStatusFilter } from "./components/Toolbar";
 import CardGrid from "./components/CardGrid";
-import AddModal from "./components/AddModal";
+import CourseModal from "./components/CourseModal";
 
 import styles from "./SubjectGrades.module.scss";
 
@@ -31,22 +29,8 @@ const cx = classNames.bind(styles);
 
 const PAGE_SIZE = 6;
 
-interface CourseListResult {
-  courses: CourseListItem[];
-  pagination: {
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  };
-}
-
-const SORT_CONFIG: {
-  sortBy: CourseSortBy;
-  order: SortOrder;
-} = {
-  sortBy: "createdAt",
-  order: "desc",
+type CourseFilters = {
+  status: CourseStatusFilter;
 };
 
 const GRADE_LABELS = {
@@ -58,315 +42,207 @@ const GRADE_LABELS = {
 export default function SubjectGrades() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  /*
+   * ==================== LIST PARAMS ====================
+   */
+
+  const list = useListParams<CourseFilters>({
+    pageSize: PAGE_SIZE,
+    debounceMs: 400,
+    initialFilters: {
+      status: "ALL",
+    },
+  });
 
   /*
    * ==================== STATE ====================
    */
 
-  const [subjectGrade, setSubjectGrade] = useState<SubjectGradeDetail | null>(
-    null,
-  );
-
-  const [courses, setCourses] = useState<CourseListItem[]>([]);
-  const [result, setResult] = useState<CourseListResult | null>(null);
-
-  const [loading, setLoading] = useState(true);
-  const [courseLoading, setCourseLoading] = useState(true);
-
-  const [error, setError] = useState("");
-  const [courseError, setCourseError] = useState("");
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<CourseStatusFilter>("ALL");
-
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showCourseModal, setShowCourseModal] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<CourseListItem | null>(
     null,
   );
 
-  /*
-   * ==================== REQUEST REFS ====================
-   */
-
-  const subjectGradeRequestIdRef = useRef(0);
-  const courseRequestIdRef = useRef(0);
+  const [courseActionError, setCourseActionError] = useState("");
 
   /*
-   * ==================== FETCH COURSES ====================
+   * ==================== SUBJECT GRADE QUERY ====================
    */
 
-  const fetchCourses = useCallback(
-    async (page: number, keyword: string, statusFilter: CourseStatusFilter) => {
-      if (!id) return;
-
-      const requestId = ++courseRequestIdRef.current;
-
-      setCourseLoading(true);
-      setCourseError("");
-
-      try {
-        const response = await courseApi.getCourses({
-          page,
-          limit: PAGE_SIZE,
-          subjectGradeId: id,
-          search: keyword.trim() || undefined,
-          status:
-            statusFilter === "ALL" ? undefined : (statusFilter as CourseStatus),
-          sortBy: SORT_CONFIG.sortBy,
-          order: SORT_CONFIG.order,
-        });
-
-        if (requestId !== courseRequestIdRef.current) return;
-
-        setCourses(response.courses);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-      } catch {
-        if (requestId === courseRequestIdRef.current) {
-          setCourseError("Không thể tải danh sách khóa học.");
-        }
-      } finally {
-        if (requestId === courseRequestIdRef.current) {
-          setCourseLoading(false);
-        }
-      }
+  const subjectGradeQuery = useApiQuery(
+    ["subjectGrade", id],
+    id,
+    () => subjectGradeApi.getSubjectGradeById(id!),
+    {
+      enabled: Boolean(id),
     },
-    [id],
   );
+
+  const subjectGrade: SubjectGradeDetail | null =
+    subjectGradeQuery.data ?? null;
+
+  const loading = subjectGradeQuery.isPending;
+
+  const error = subjectGradeQuery.isError
+    ? "Không thể tải thông tin môn học và khối lớp."
+    : "";
+
+  /*
+   * ==================== COURSE QUERY ====================
+   */
+
+  const queryParams = {
+    page: list.page,
+    limit: list.pageSize,
+    search: list.debouncedSearch.trim(),
+    status: list.filters.status,
+    subjectGradeId: id,
+  };
+
+  const coursesQuery = useApiQuery(
+    ["courses", id],
+    queryParams,
+    () =>
+      courseApi.getCourses({
+        page: list.page,
+        limit: list.pageSize,
+        subjectGradeId: id!,
+        search: list.debouncedSearch.trim() || undefined,
+        status:
+          list.filters.status === "ALL"
+            ? undefined
+            : (list.filters.status as CourseStatus),
+        sortBy: "createdAt",
+        order: "desc",
+      }),
+    {
+      enabled: Boolean(id),
+      placeholderData: (previousData) => previousData,
+    },
+  );
+
+  const courses = coursesQuery.data?.courses ?? [];
+  const result = coursesQuery.data ?? null;
+
+  const courseLoading = coursesQuery.isPending;
+
+  const courseError = coursesQuery.isError
+    ? "Không thể tải danh sách khóa học."
+    : courseActionError;
 
   /*
    * ==================== SEARCH ====================
    */
 
-  const debouncedSearch = useDebouncedSearch(
-    (keyword: string, statusFilter: CourseStatusFilter) => {
-      void fetchCourses(1, keyword, statusFilter);
-    },
-    400,
-  );
-
-  /*
-   * ==================== INITIAL DATA ====================
-   */
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const subjectRequestId = ++subjectGradeRequestIdRef.current;
-    const courseRequestId = ++courseRequestIdRef.current;
-
-    const loadInitialData = async () => {
-      if (!id) return;
-
-      const [subjectResult, courseResult] = await Promise.allSettled([
-        subjectGradeApi.getSubjectGradeById(id),
-        courseApi.getCourses({
-          page: 1,
-          limit: PAGE_SIZE,
-          subjectGradeId: id,
-          sortBy: SORT_CONFIG.sortBy,
-          order: SORT_CONFIG.order,
-        }),
-      ]);
-
-      if (cancelled) return;
-
-      if (subjectRequestId === subjectGradeRequestIdRef.current) {
-        if (subjectResult.status === "fulfilled") {
-          setSubjectGrade(subjectResult.value);
-          setError("");
-        } else {
-          setSubjectGrade(null);
-          setError("Không thể tải thông tin môn học và khối lớp.");
-        }
-
-        setLoading(false);
-      }
-
-      if (courseRequestId === courseRequestIdRef.current) {
-        if (courseResult.status === "fulfilled") {
-          setCourses(courseResult.value.courses);
-          setResult(courseResult.value);
-          setCurrentPage(courseResult.value.pagination.page);
-          setCourseError("");
-        } else {
-          setCourseError("Không thể tải danh sách khóa học.");
-        }
-
-        setCourseLoading(false);
-      }
-    };
-
-    void loadInitialData();
-
-    return () => {
-      cancelled = true;
-
-      subjectGradeRequestIdRef.current += 1;
-      courseRequestIdRef.current += 1;
-
-      debouncedSearch.cancel();
-    };
-  }, [id, debouncedSearch]);
-
-  /*
-   * ==================== SEARCH HANDLER ====================
-   */
-
-  const handleSearchChange = useCallback(
-    (value: string) => {
-      setSearch(value);
-      setCurrentPage(1);
-
-      debouncedSearch(value, status);
-    },
-    [debouncedSearch, status],
-  );
+  const handleSearchChange = (value: string) => {
+    list.setSearch(value);
+    setCourseActionError("");
+  };
 
   /*
    * ==================== STATUS FILTER ====================
    */
 
-  const handleStatusChange = useCallback(
-    (value: CourseStatusFilter) => {
-      debouncedSearch.cancel();
-
-      setStatus(value);
-      setCurrentPage(1);
-
-      void fetchCourses(1, search, value);
-    },
-    [debouncedSearch, fetchCourses, search],
-  );
+  const handleStatusChange = (value: CourseStatusFilter) => {
+    list.updateFilter("status", value);
+    setCourseActionError("");
+  };
 
   /*
    * ==================== PAGINATION ====================
    */
 
-  const handlePageChange = useCallback(
-    (page: number) => {
-      const totalPages = result?.pagination.totalPages ?? 1;
+  const handlePageChange = (page: number) => {
+    const totalPages = result?.pagination.totalPages ?? 1;
 
-      if (page < 1 || page > totalPages || page === currentPage) {
-        return;
-      }
+    if (page < 1 || page > totalPages || page === list.page) {
+      return;
+    }
 
-      debouncedSearch.cancel();
+    setCourseActionError("");
+    list.setPage(page);
+  };
 
-      setCurrentPage(page);
+  /*
+   * ==================== PAGE SIZE ====================
+   */
 
-      void fetchCourses(page, search, status);
-    },
-    [
-      result?.pagination.totalPages,
-      currentPage,
-      debouncedSearch,
-      fetchCourses,
-      search,
-      status,
-    ],
-  );
+  const handlePageSizeChange = (nextPageSize: number) => {
+    setCourseActionError("");
+    list.setPageSize(nextPageSize);
+  };
 
   /*
    * ==================== RETRY ====================
    */
 
-  const handleRetrySubjectGrade = useCallback(async () => {
-    if (!id) return;
+  const handleRetrySubjectGrade = () => {
+    void subjectGradeQuery.refetch();
+  };
 
-    const requestId = ++subjectGradeRequestIdRef.current;
-
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await subjectGradeApi.getSubjectGradeById(id);
-
-      if (requestId !== subjectGradeRequestIdRef.current) return;
-
-      setSubjectGrade(response);
-    } catch {
-      if (requestId === subjectGradeRequestIdRef.current) {
-        setSubjectGrade(null);
-        setError("Không thể tải thông tin môn học và khối lớp.");
-      }
-    } finally {
-      if (requestId === subjectGradeRequestIdRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [id]);
-
-  const handleRetryCourses = useCallback(() => {
-    void fetchCourses(currentPage, search, status);
-  }, [fetchCourses, currentPage, search, status]);
+  const handleRetryCourses = () => {
+    setCourseActionError("");
+    void coursesQuery.refetch();
+  };
 
   /*
    * ==================== COURSE MODAL ====================
    */
 
-  const handleOpenAddModal = useCallback(() => {
+  const handleOpenCourseModal = () => {
     setSelectedCourse(null);
-    setShowAddModal(true);
-  }, []);
+    setShowCourseModal(true);
+  };
 
-  const handleEditCourse = useCallback((course: CourseListItem) => {
+  const handleEditCourse = (course: CourseListItem) => {
     setSelectedCourse(course);
-    setShowAddModal(true);
-  }, []);
+    setShowCourseModal(true);
+  };
 
-  const handleCloseModal = useCallback(() => {
-    setShowAddModal(false);
+  const handleCloseModal = () => {
+    setShowCourseModal(false);
     setSelectedCourse(null);
-  }, []);
+  };
 
-  const handleCourseSuccess = useCallback(() => {
-    debouncedSearch.cancel();
+  const handleCourseSuccess = () => {
+    const page = selectedCourse ? list.page : 1;
 
-    // Khóa học mới được sắp xếp ở đầu danh sách.
-    const page = selectedCourse ? currentPage : 1;
+    list.setPage(page);
 
-    setCurrentPage(page);
-    void fetchCourses(page, search, status);
-  }, [
-    debouncedSearch,
-    selectedCourse,
-    currentPage,
-    fetchCourses,
-    search,
-    status,
-  ]);
+    void queryClient.invalidateQueries({
+      queryKey: ["courses", id],
+    });
+  };
 
   /*
    * ==================== COURSE STATUS ====================
    */
 
-  const handleTogglePublish = useCallback(
-    async (course: CourseListItem) => {
-      if (course.status === "ARCHIVED") return;
+  const handleTogglePublish = async (course: CourseListItem) => {
+    if (course.status === "ARCHIVED") return;
 
-      debouncedSearch.cancel();
-      setCourseError("");
+    setCourseActionError("");
 
-      try {
-        if (course.status === "PUBLISHED") {
-          await courseApi.unpublishCourse(course.id);
-        } else {
-          await courseApi.publishCourse(course.id);
-        }
-
-        await fetchCourses(currentPage, search, status);
-      } catch {
-        setCourseError(
-          course.status === "PUBLISHED"
-            ? "Không thể gỡ xuất bản khóa học."
-            : "Không thể xuất bản khóa học.",
-        );
+    try {
+      if (course.status === "PUBLISHED") {
+        await courseApi.unpublishCourse(course.id);
+      } else {
+        await courseApi.publishCourse(course.id);
       }
-    },
-    [debouncedSearch, fetchCourses, currentPage, search, status],
-  );
+
+      await queryClient.invalidateQueries({
+        queryKey: ["courses", id],
+      });
+    } catch {
+      setCourseActionError(
+        course.status === "PUBLISHED"
+          ? "Không thể gỡ xuất bản khóa học."
+          : "Không thể xuất bản khóa học.",
+      );
+    }
+  };
 
   /*
    * ==================== INVALID ROUTE ====================
@@ -391,7 +267,7 @@ export default function SubjectGrades() {
   }
 
   /*
-   * ==================== LOADING / ERROR ====================
+   * ==================== SUBJECT LOADING ====================
    */
 
   if (loading) {
@@ -411,6 +287,10 @@ export default function SubjectGrades() {
     );
   }
 
+  /*
+   * ==================== SUBJECT ERROR ====================
+   */
+
   if (error || !subjectGrade) {
     return (
       <main className={cx("wrapper")}>
@@ -424,7 +304,7 @@ export default function SubjectGrades() {
         <ErrorState
           message={error || "Không tìm thấy thông tin khối lớp."}
           onRetry={handleRetrySubjectGrade}
-          loading={loading}
+          loading={subjectGradeQuery.isFetching}
         />
       </main>
     );
@@ -443,6 +323,7 @@ export default function SubjectGrades() {
 
   return (
     <main className={cx("wrapper")}>
+      {/* BREADCRUMB */}
       <PageBreadcrumb
         items={[
           { label: "Quản lý" },
@@ -452,6 +333,7 @@ export default function SubjectGrades() {
         ]}
       />
 
+      {/* HEADER */}
       <Header
         subjectCode={subject.code}
         subjectTitle={subject.title}
@@ -460,6 +342,7 @@ export default function SubjectGrades() {
         onBack={() => navigate("/admin/subjects")}
       />
 
+      {/* COURSE SECTION */}
       <section className={cx("course-section")}>
         <div className={cx("section-heading")}>
           <div>
@@ -471,54 +354,52 @@ export default function SubjectGrades() {
           </div>
         </div>
 
+        {/* TOOLBAR */}
         <Toolbar
-          search={search}
-          status={status}
+          search={list.search}
+          status={list.filters.status}
           onSearchChange={handleSearchChange}
           onStatusChange={handleStatusChange}
-          onAddCourse={handleOpenAddModal}
+          onAddCourse={handleOpenCourseModal}
         />
 
-        <div className={cx("list-container")}>
-          {courseError && (
-            <div className={cx("inline-error")}>
-              <Icon icon="lucide:alert-circle" />
-              <span>{courseError}</span>
-
-              <button
-                type="button"
-                onClick={handleRetryCourses}
-                disabled={courseLoading}
-              >
-                Thử lại
-              </button>
-            </div>
-          )}
-
-          <CardGrid
-            courses={courses}
+        {/* COURSE LIST */}
+        <section className={cx("list-container")}>
+          <DataState
             loading={courseLoading}
-            onEdit={handleEditCourse}
-            onTogglePublish={handleTogglePublish}
-            onOpen={(course) => navigate(`/admin/courses/${course.id}`)}
-          />
-        </div>
+            hasData={Boolean(result)}
+            error={courseError || null}
+            onRetry={handleRetryCourses}
+          >
+            <CardGrid
+              courses={courses}
+              loading={coursesQuery.isFetching && !coursesQuery.isPending}
+              onEdit={handleEditCourse}
+              onTogglePublish={handleTogglePublish}
+              onOpen={(course) => navigate(`/admin/courses/${course.id}`)}
+            />
+          </DataState>
+        </section>
 
+        {/* PAGINATION */}
         {result && result.pagination.total > 0 && (
           <Pagination
-            currentPage={currentPage}
+            currentPage={list.page}
             totalPages={result.pagination.totalPages}
             totalItems={result.pagination.total}
-            pageSize={result.pagination.limit}
+            pageSize={list.pageSize}
+            pageSizeOptions={[3, 6]}
             itemLabel="khóa học"
             ariaLabel="Phân trang khóa học"
             onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
           />
         )}
       </section>
 
-      {showAddModal && (
-        <AddModal
+      {/* ADD / EDIT COURSE MODAL */}
+      {showCourseModal && (
+        <CourseModal
           key={selectedCourse?.id ?? "create"}
           course={selectedCourse}
           subjectGradeId={id}

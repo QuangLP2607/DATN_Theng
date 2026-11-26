@@ -1,6 +1,6 @@
 import classNames from "classnames/bind";
 
-import StatCard from "@/components/StatCard";
+import StatCard from "@/components/data-display/StatCard";
 
 import styles from "./Stats.module.scss";
 

@@ -2,6 +2,7 @@ import { Prisma } from "../../generated/prisma/client";
 
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../core/error";
+import { handlePrismaError } from "../../core/prisma-error";
 
 import { AccessAction } from "../access/actions";
 import { accessibleBy } from "../access/casl-prisma";
@@ -69,28 +70,42 @@ export const getSubjectGrades = async (
 ): Promise<SubjectGradeResponse[]> => {
   const subjectAccessWhere = getSubjectAccessWhere(ability);
 
-  const subject = await prisma.subject.findFirst({
-    where: {
-      AND: [{ id: query.subjectId }, subjectAccessWhere],
-    },
-    select: {
-      id: true,
-    },
-  });
+  const subject = await prisma.subject
+    .findFirst({
+      where: {
+        AND: [{ id: query.subjectId }, subjectAccessWhere],
+      },
+      select: {
+        id: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy môn học.",
+      }),
+    );
 
   if (!subject) {
-    throw AppError.notFound("Subject not found");
+    throw AppError.notFound("Không tìm thấy môn học.");
   }
 
-  return prisma.subjectGrade.findMany({
-    where: {
-      subjectId: subject.id,
-    },
-    select: subjectGradeSelect,
-    orderBy: {
-      grade: "asc",
-    },
-  });
+  return prisma.subjectGrade
+    .findMany({
+      where: {
+        subjectId: subject.id,
+      },
+      select: subjectGradeSelect,
+      orderBy: {
+        grade: "asc",
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Không thể lấy danh sách khối lớp do dữ liệu liên quan không hợp lệ.",
+        notFoundMessage: "Không tìm thấy dữ liệu khối lớp.",
+      }),
+    );
 };
 
 /*
@@ -103,22 +118,30 @@ export const getSubjectGradeById = async (
 ): Promise<SubjectGradeDetailResponse> => {
   const subjectAccessWhere = getSubjectAccessWhere(ability);
 
-  const subjectGrade = await prisma.subjectGrade.findFirst({
-    where: {
-      AND: [
-        { id },
-        {
-          subject: {
-            is: subjectAccessWhere,
+  const subjectGrade = await prisma.subjectGrade
+    .findFirst({
+      where: {
+        AND: [
+          { id },
+          {
+            subject: {
+              is: subjectAccessWhere,
+            },
           },
-        },
-      ],
-    },
-    select: subjectGradeDetailSelect,
-  });
+        ],
+      },
+      select: subjectGradeDetailSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Dữ liệu khối lớp hoặc môn học liên quan không hợp lệ.",
+        notFoundMessage: "Không tìm thấy thông tin khối lớp.",
+      }),
+    );
 
   if (!subjectGrade) {
-    throw AppError.notFound("Subject grade not found");
+    throw AppError.notFound("Không tìm thấy khối lớp của môn học.");
   }
 
   return subjectGrade;

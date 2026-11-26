@@ -1,43 +1,50 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ComponentProps } from "react";
 import classNames from "classnames/bind";
 
-import Icon from "@/components/Icon";
-import type { LoginCredentials, LoginRole } from "../../index";
+import Icon, { type IconName } from "@/components/common/Icon";
+import Input from "@/components/common/Input";
+
+import type { SignInPayload } from "@/services/auth";
+import type { Role } from "@/interfaces/user";
+
 import styles from "./LoginForm.module.scss";
 
 const cx = classNames.bind(styles);
 
 interface LoginFormProps {
-  selectedRole: LoginRole;
-  onRoleChange: (role: LoginRole) => void;
-  onLogin: (credentials: LoginCredentials) => void;
+  selectedRole: Role;
+  onRoleChange: (role: Role) => void;
+  onLogin: (credentials: Pick<SignInPayload, "email" | "password">) => void;
   isLoading: boolean;
-  errorMessage: string;
 }
 
-const roles: {
-  value: LoginRole;
+type FormSubmitHandler = NonNullable<ComponentProps<"form">["onSubmit"]>;
+
+interface RoleOption {
+  value: Role;
   label: string;
-  icon: string;
+  icon: IconName;
   title: string;
   description: string;
-}[] = [
+}
+
+const roles: RoleOption[] = [
   {
-    value: "student",
+    value: "STUDENT",
     label: "Học sinh",
-    icon: "icons8:student",
+    icon: "graduation",
     title: "Chào mừng bạn trở lại",
     description: "Đăng nhập để tiếp tục lớp học và theo dõi tiến độ của bạn.",
   },
   {
-    value: "teacher",
+    value: "TEACHER",
     label: "Giáo viên",
-    icon: "vadivam:book-open",
+    icon: "book",
     title: "Cổng thông tin giáo viên",
     description: "Quản lý lớp học, nội dung giảng dạy và kết quả học tập.",
   },
   {
-    value: "admin",
+    value: "ADMIN",
     label: "Quản trị",
     icon: "settings",
     title: "Quản trị hệ thống",
@@ -50,15 +57,13 @@ export default function LoginForm({
   onRoleChange,
   onLogin,
   isLoading,
-  errorMessage,
 }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
 
   const activeRole = roles.find((role) => role.value === selectedRole)!;
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit: FormSubmitHandler = (event) => {
     event.preventDefault();
 
     if (isLoading) return;
@@ -66,7 +71,6 @@ export default function LoginForm({
     onLogin({
       email: email.trim(),
       password,
-      role: selectedRole,
     });
   };
 
@@ -74,7 +78,6 @@ export default function LoginForm({
     <section className={cx("login-form")}>
       <header className={cx("login-form__header")}>
         <h2 className={cx("login-form__title")}>{activeRole.title}</h2>
-
         <p className={cx("login-form__subtitle")}>{activeRole.description}</p>
       </header>
 
@@ -101,74 +104,35 @@ export default function LoginForm({
       </div>
 
       <form className={cx("login-form__form")} onSubmit={handleSubmit}>
-        <div className={cx("login-form__group")}>
-          <label className={cx("login-form__label")} htmlFor="login-email">
-            Email
-          </label>
+        <Input
+          id="login-email"
+          label="Email"
+          type="email"
+          name="email"
+          placeholder="yourname@edu.vn"
+          autoComplete="username"
+          leftIcon="user"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          disabled={isLoading}
+          required
+          containerClassName={cx("login-form__input")}
+        />
 
-          <div className={cx("login-form__input-wrapper")}>
-            <Icon name="boxicons:user" />
-
-            <input
-              id="login-email"
-              className={cx("login-form__input")}
-              type="email"
-              name="email"
-              placeholder="yourname@edu.vn"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              disabled={isLoading}
-              required
-            />
-          </div>
-        </div>
-
-        <div className={cx("login-form__group")}>
-          <label className={cx("login-form__label")} htmlFor="login-password">
-            Mật khẩu
-          </label>
-
-          <div className={cx("login-form__input-wrapper")}>
-            <Icon name="carbon:password" />
-
-            <input
-              id="login-password"
-              className={cx("login-form__input")}
-              type={showPassword ? "text" : "password"}
-              name="password"
-              placeholder="Nhập mật khẩu"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              disabled={isLoading}
-              required
-            />
-
-            <button
-              className={cx("login-form__password-toggle")}
-              type="button"
-              aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-              onClick={() => setShowPassword((current) => !current)}
-              disabled={isLoading}
-            >
-              <Icon name={showPassword ? "eye-off" : "eye"} />
-            </button>
-          </div>
-        </div>
-
-        {/* Luôn giữ nguyên vùng hiển thị message */}
-        <div className={cx("login-form__error-slot")}>
-          <p
-            className={cx("login-form__error", {
-              "login-form__error--visible": Boolean(errorMessage),
-            })}
-            role={errorMessage ? "alert" : undefined}
-            aria-hidden={!errorMessage}
-          >
-            {errorMessage || "\u00A0"}
-          </p>
-        </div>
+        <Input
+          id="login-password"
+          label="Mật khẩu"
+          type="password"
+          name="password"
+          placeholder="Nhập mật khẩu"
+          autoComplete="current-password"
+          leftIcon="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          disabled={isLoading}
+          required
+          containerClassName={cx("login-form__input")}
+        />
 
         <button
           className={cx("login-form__submit-button")}
@@ -180,7 +144,7 @@ export default function LoginForm({
           </span>
 
           <span className={cx("login-form__submit-icon")}>
-            <Icon name="chevron-right" />
+            <Icon name="arrowRight" />
           </span>
         </button>
       </form>

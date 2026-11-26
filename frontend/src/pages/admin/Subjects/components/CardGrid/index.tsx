@@ -4,8 +4,8 @@ import { Icon } from "@iconify/react";
 import type { Subject } from "@/interfaces/subject";
 import type { GradeLevel } from "@/interfaces/subjectGrade";
 
-import CardGrid from "@/components/CardGrid";
-import Dropdown from "@/components/Dropdown";
+import CardGrid from "@/components/data-display/CardGrid";
+import Dropdown from "@/components/common/Dropdown";
 
 import styles from "./CardGrid.module.scss";
 

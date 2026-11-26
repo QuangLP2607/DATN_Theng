@@ -1,7 +1,7 @@
-import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
 
-import Select, { type SelectOption } from "@/components/Select";
+import Icon from "@/components/common/Icon";
+import Select, { type SelectOption } from "@/components/common/Select";
 import type { Role } from "@/interfaces/user";
 
 import styles from "./Toolbar.module.scss";
@@ -37,11 +37,7 @@ export default function Toolbar({
   return (
     <div className={cx("wrapper")}>
       <div className={cx("search-wrapper")}>
-        <Icon
-          className={cx("search-icon")}
-          icon="lucide:search"
-          aria-hidden="true"
-        />
+        <Icon className={cx("search-icon")} name="search" aria-hidden="true" />
 
         <input
           className={cx("search")}
@@ -60,14 +56,14 @@ export default function Toolbar({
           onChange={onRoleChange}
           ariaLabel="Lọc theo vai trò"
           placeholder="Tất cả vai trò"
-          leadingIcon="lucide:sliders-horizontal"
+          leadingIcon="slidersHorizontal"
           fullWidth
         />
       </div>
 
       <div className={cx("actions")}>
         <button className={cx("add-button")} type="button" onClick={onAddUser}>
-          <Icon icon="lucide:plus" aria-hidden="true" />
+          <Icon name="add" aria-hidden="true" />
           <span>Thêm người dùng</span>
         </button>
 
@@ -77,7 +73,7 @@ export default function Toolbar({
           onClick={onExport}
           disabled={!onExport}
         >
-          <Icon icon="lucide:download" aria-hidden="true" />
+          <Icon name="download" aria-hidden="true" />
           <span>Xuất Excel</span>
         </button>
       </div>

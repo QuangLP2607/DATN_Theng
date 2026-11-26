@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import { uuidSchema } from "../../../utils/zod";
+
 export const listSubjectGradesQuerySchema = z
   .object({
-    subjectId: z.uuid(),
+    subjectId: uuidSchema,
   })
   .strict();
 

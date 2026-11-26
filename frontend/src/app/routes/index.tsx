@@ -11,6 +11,7 @@ import StudentGrades from "@/pages/student/Grades";
 import StudentAssignments from "@/pages/student/Assignments";
 import StudentLectures from "@/pages/student/Lectures";
 import StudentNotifications from "@/pages/student/Notifications";
+import StudentSettings from "@/pages/student/Settings";
 
 import TeacherHome from "@/pages/teacher/Home";
 import TeacherClasses from "@/pages/teacher/Classes";
@@ -99,7 +100,7 @@ export const router = createBrowserRouter(
           ),
         },
         {
-          path: "/student/lectures",
+          path: "/student/classes/:id",
           element: (
             <ProtectedRoute
               allowedRoles={["STUDENT"]}
@@ -113,6 +114,15 @@ export const router = createBrowserRouter(
             <ProtectedRoute
               allowedRoles={["STUDENT"]}
               element={<StudentNotifications />}
+            />
+          ),
+        },
+        {
+          path: "/student/settings",
+          element: (
+            <ProtectedRoute
+              allowedRoles={["STUDENT"]}
+              element={<StudentSettings />}
             />
           ),
         },

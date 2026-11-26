@@ -1,1334 +1,1145 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ChangeEvent, FormEvent, MouseEvent } from "react";
+import axios from "axios";
+import { useCallback, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Icon } from "@iconify/react";
+import { useQueryClient } from "@tanstack/react-query";
+import Icon, { type IconName } from "@/components/common/Icon";
 import classNames from "classnames/bind";
 
-import Loading from "@/components/Loading";
+import DataState from "@/components/data-display/DataState";
+import Modal from "@/components/feedback/Modal";
+import PageBreadcrumb from "@/components/navigation/PageBreadcrumb";
+
+import { useUploadProgress } from "@/app/providers/UploadProgress";
+
+import CourseInfo from "./components/CourseInfo";
+import CourseModal from "./components/CourseModal";
+import Curriculum from "./components/Curriculum";
+import LessonPanel from "./components/LessonPanel";
+import ChapterModal, {
+  type ChapterFormValues,
+} from "./components/ChapterModal";
+import LessonModal, { type LessonFormValues } from "./components/LessonModal";
+import AttachmentModal from "./components/AttachmentModal";
+import AttachmentPreview from "./components/AttachmentPreview";
 
 import type { CourseDetail as CourseDetailType } from "@/services/course";
+import type { CourseListItem } from "@/services/course";
 import type { ChapterListItem } from "@/interfaces/chapter";
 import type {
-  LessonListItem,
   LessonDetail,
+  LessonListItem,
   LessonType,
 } from "@/interfaces/lesson";
 import type { LessonAttachment } from "@/interfaces/lessonAttachment";
+import type { Subject } from "@/interfaces/subject";
 
 import courseApi from "@/services/course";
-import chapterApi, {
-  type CreateChapterPayload,
-  type UpdateChapterPayload,
-} from "@/services/chapter";
-import lessonApi, {
-  type CreateLessonPayload,
-  type UpdateLessonPayload,
-} from "@/services/lesson";
-import lessonAttachmentApi, {
-  type CreateLinkAttachmentPayload,
-  type UpdateAttachmentPayload,
-} from "@/services/lessonAttachment";
+import chapterApi from "@/services/chapter";
+import lessonApi from "@/services/lesson";
+import lessonAttachmentApi from "@/services/lessonAttachment";
+import subjectApi from "@/services/subject";
 
-import AttachmentPreview from "./components/AttachmentPreview";
+import useApiQuery from "@/hooks/useApiQuery";
+
 import styles from "./CourseDetail.module.scss";
 
 const cx = classNames.bind(styles);
 
-type ModalType = "chapter" | "lesson" | "link" | "attachment" | null;
+interface CourseDetailResult {
+  course: CourseDetailType;
+  chapters: ChapterListItem[];
+}
 
-const LESSON_TYPES: { value: LessonType; label: string }[] = [
-  { value: "VIDEO", label: "Video" },
-  { value: "PDF", label: "PDF" },
-  { value: "SLIDE", label: "Slide" },
-  { value: "TEXT", label: "Văn bản" },
-];
+type PendingDelete =
+  | {
+      type: "chapter";
+      item: ChapterListItem;
+    }
+  | {
+      type: "lesson";
+      item: LessonListItem;
+    }
+  | {
+      type: "attachment";
+      item: LessonAttachment;
+    };
 
-const STATUS_LABELS: Record<string, string> = {
+type AttachmentModalType = "link" | "attachment" | null;
+
+const INITIAL_CHAPTER_FORM: ChapterFormValues = {
+  title: "",
+  description: "",
+};
+
+const INITIAL_LESSON_FORM: LessonFormValues = {
+  title: "",
+  type: "VIDEO",
+  content: "",
+  duration: "",
+};
+
+const LESSON_TYPE_ICONS: Record<LessonType, IconName> = {
+  VIDEO: "play",
+  PDF: "fileText",
+  SLIDE: "library",
+  TEXT: "fileText",
+};
+
+const LESSON_TYPE_LABELS: Record<LessonType, string> = {
+  VIDEO: "Video",
+  PDF: "PDF",
+  SLIDE: "Slide",
+  TEXT: "Văn bản",
+};
+
+const LESSON_STATUS_LABELS: Record<string, string> = {
   DRAFT: "Bản nháp",
   PUBLISHED: "Đã xuất bản",
-  ARCHIVED: "Đã lưu trữ",
+  CLOSED: "Đã đóng",
 };
 
-const LESSON_TYPE_ICONS: Record<LessonType, string> = {
-  VIDEO: "solar:play-circle-linear",
-  PDF: "solar:file-pdf-linear",
-  SLIDE: "solar:gallery-wide-linear",
-  TEXT: "solar:document-text-linear",
-};
-
-function formatFileSize(size: number | null): string {
-  if (!size) return "Không rõ dung lượng";
-
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error) return error.message;
-  return fallback;
-}
-
-function CourseDetail() {
+export default function CourseDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { startUpload } = useUploadProgress();
 
-  const [course, setCourse] = useState<CourseDetailType | null>(null);
-  const [chapters, setChapters] = useState<ChapterListItem[]>([]);
-  const [lessonLists, setLessonLists] = useState<
-    Record<string, LessonListItem[]>
-  >({});
-  const [expandedChapters, setExpandedChapters] = useState<string[]>([]);
-  const [selectedLesson, setSelectedLesson] = useState<LessonDetail | null>(
-    null,
-  );
-  const [previewAttachment, setPreviewAttachment] =
-    useState<LessonAttachment | null>(null);
+  /*
+   * ==================== COURSE QUERY ====================
+   */
 
-  const [loading, setLoading] = useState(true);
-  const [pageError, setPageError] = useState("");
-  const [actionError, setActionError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const courseDetailQuery = useApiQuery(
+    ["courseDetail"],
+    id,
+    async (): Promise<CourseDetailResult> => {
+      if (!id) {
+        throw new Error("Không tìm thấy mã khóa học.");
+      }
 
-  const [modalType, setModalType] = useState<ModalType>(null);
-  const [editingChapter, setEditingChapter] = useState<ChapterListItem | null>(
-    null,
-  );
-  const [editingLesson, setEditingLesson] = useState<LessonListItem | null>(
-    null,
-  );
-  const [editingAttachment, setEditingAttachment] =
-    useState<LessonAttachment | null>(null);
-
-  const [chapterTitle, setChapterTitle] = useState("");
-  const [chapterDescription, setChapterDescription] = useState("");
-
-  const [lessonTitle, setLessonTitle] = useState("");
-  const [lessonType, setLessonType] = useState<LessonType>("VIDEO");
-  const [lessonContent, setLessonContent] = useState("");
-  const [lessonDuration, setLessonDuration] = useState("");
-
-  const [linkTitle, setLinkTitle] = useState("");
-  const [linkUrl, setLinkUrl] = useState("");
-  const [attachmentTitle, setAttachmentTitle] = useState("");
-
-  const loadPage = useCallback(async () => {
-    if (!id) return;
-
-    setLoading(true);
-    setPageError("");
-
-    try {
       const [courseData, chapterData] = await Promise.all([
         courseApi.getCourseById(id),
         chapterApi.getChapters(id),
       ]);
 
-      setCourse(courseData);
-      setChapters(chapterData);
-    } catch (error) {
-      setPageError(getErrorMessage(error, "Không thể tải thông tin khóa học."));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+      return {
+        course: courseData,
+        chapters: chapterData.chapters,
+      };
+    },
+    {
+      enabled: Boolean(id),
+    },
+  );
 
-  useEffect(() => {
-    void loadPage();
-  }, [loadPage]);
+  /*
+   * ==================== SUBJECT QUERY ====================
+   */
 
-  const loadLessons = useCallback(async (chapterId: string) => {
-    try {
-      const data = await lessonApi.getLessons(chapterId);
+  const subjectsQuery = useApiQuery(
+    ["subjects"],
+    {
+      page: 1,
+      limit: 100,
+      sortBy: "title",
+      sortOrder: "asc",
+    },
+    () =>
+      subjectApi.getSubjects({
+        page: 1,
+        limit: 100,
+        sortBy: "title",
+        sortOrder: "asc",
+      }),
+  );
 
-      setLessonLists((previous) => ({
-        ...previous,
-        [chapterId]: data,
-      }));
-    } catch (error) {
-      setActionError(
-        getErrorMessage(error, "Không thể tải danh sách bài học."),
-      );
-    }
+  const course = courseDetailQuery.data?.course ?? null;
+  const chapters = courseDetailQuery.data?.chapters ?? [];
+  const subjects: Subject[] = subjectsQuery.data?.subjects ?? [];
+
+  const loading = courseDetailQuery.isPending;
+  const error = courseDetailQuery.isError
+    ? "Không thể tải thông tin khóa học."
+    : "";
+
+  /*
+   * ==================== LESSON STATE ====================
+   */
+
+  const [lessonLists, setLessonLists] = useState<
+    Record<string, LessonListItem[]>
+  >({});
+
+  const [selectedLesson, setSelectedLesson] = useState<LessonDetail | null>(
+    null,
+  );
+
+  const [expandedChapters, setExpandedChapters] = useState<string[]>([]);
+
+  /*
+   * ==================== PAGE STATE ====================
+   */
+
+  const [submitting, setSubmitting] = useState(false);
+
+  /*
+   * ==================== COURSE MODAL ====================
+   */
+
+  const [showCourseModal, setShowCourseModal] = useState(false);
+  const [selectedCourse, setSelectedCourse] = useState<CourseListItem | null>(
+    null,
+  );
+
+  /*
+   * ==================== CHAPTER MODAL ====================
+   */
+
+  const [showChapterModal, setShowChapterModal] = useState(false);
+  const [editingChapter, setEditingChapter] = useState<ChapterListItem | null>(
+    null,
+  );
+
+  const [chapterForm, setChapterForm] =
+    useState<ChapterFormValues>(INITIAL_CHAPTER_FORM);
+
+  /*
+   * ==================== LESSON MODAL ====================
+   */
+
+  const [showLessonModal, setShowLessonModal] = useState(false);
+  const [editingLesson, setEditingLesson] = useState<LessonListItem | null>(
+    null,
+  );
+
+  const [lessonChapterId, setLessonChapterId] = useState("");
+  const [lessonForm, setLessonForm] =
+    useState<LessonFormValues>(INITIAL_LESSON_FORM);
+
+  /*
+   * ==================== ATTACHMENT STATE ====================
+   */
+
+  const [attachmentModalType, setAttachmentModalType] =
+    useState<AttachmentModalType>(null);
+
+  const [editingAttachment, setEditingAttachment] =
+    useState<LessonAttachment | null>(null);
+
+  const [previewAttachment, setPreviewAttachment] =
+    useState<LessonAttachment | null>(null);
+
+  const [linkTitle, setLinkTitle] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [attachmentTitle, setAttachmentTitle] = useState("");
+
+  /*
+   * ==================== DELETE MODAL ====================
+   */
+
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
+    null,
+  );
+
+  /*
+   * ==================== PUBLISH STATE ====================
+   */
+
+  const [publishTarget, setPublishTarget] = useState<CourseDetailType | null>(
+    null,
+  );
+
+  const [publishing, setPublishing] = useState(false);
+
+  /*
+   * ==================== HELPERS ====================
+   */
+
+  const getLessonTypeLabel = useCallback((type: LessonType) => {
+    return LESSON_TYPE_LABELS[type] ?? type;
   }, []);
 
-  const loadLessonDetail = async (lessonId: string) => {
-    setActionError("");
+  const getStatusLabel = useCallback((status: string) => {
+    return LESSON_STATUS_LABELS[status] ?? status;
+  }, []);
 
-    try {
-      const data = await lessonApi.getLessonById(lessonId);
-      setSelectedLesson(data);
-      setPreviewAttachment(null);
-    } catch (error) {
-      setActionError(
-        getErrorMessage(error, "Không thể tải thông tin bài học."),
-      );
-    }
-  };
-
-  const refreshChapters = async () => {
-    if (!id) return;
-
-    const data = await chapterApi.getChapters(id);
-    setChapters(data);
-  };
-
-  const refreshLessons = async (chapterId: string) => {
-    const data = await lessonApi.getLessons(chapterId);
-
-    setLessonLists((previous) => ({
-      ...previous,
-      [chapterId]: data,
-    }));
-  };
-
-  const toggleChapter = async (chapterId: string) => {
-    const isExpanded = expandedChapters.includes(chapterId);
-
-    if (isExpanded) {
-      setExpandedChapters((previous) =>
-        previous.filter((item) => item !== chapterId),
-      );
-      return;
+  const formatFileSize = useCallback((size: number | null) => {
+    if (size === null || size === undefined) {
+      return "Không rõ dung lượng";
     }
 
-    setExpandedChapters((previous) => [...previous, chapterId]);
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
 
-    if (!lessonLists[chapterId]) {
-      await loadLessons(chapterId);
-    }
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  }, []);
+
+  /*
+   * ==================== REFRESH COURSE DETAIL ====================
+   */
+
+  const refreshCourseDetail = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["courseDetail", id],
+      exact: true,
+    });
+  }, [queryClient, id]);
+
+  /*
+   * ==================== RETRY ====================
+   */
+
+  const handleRetry = () => {
+    void courseDetailQuery.refetch();
   };
+  /*
+   * ==================== LESSON API ====================
+   */
 
-  const resetModal = () => {
-    setModalType(null);
-    setEditingChapter(null);
-    setEditingLesson(null);
-    setEditingAttachment(null);
+  const loadLessons = useCallback(
+    async (chapterId: string) => {
+      try {
+        const data = await queryClient.fetchQuery({
+          queryKey: ["lessons", chapterId],
+          queryFn: () => lessonApi.getLessons(chapterId),
+          staleTime: 60 * 1000,
+        });
 
-    setChapterTitle("");
-    setChapterDescription("");
-
-    setLessonTitle("");
-    setLessonType("VIDEO");
-    setLessonContent("");
-    setLessonDuration("");
-
-    setLinkTitle("");
-    setLinkUrl("");
-    setAttachmentTitle("");
-  };
-
-  const openCreateChapter = () => {
-    resetModal();
-    setModalType("chapter");
-  };
-
-  const openEditChapter = (chapter: ChapterListItem) => {
-    resetModal();
-    setEditingChapter(chapter);
-    setChapterTitle(chapter.title);
-    setChapterDescription(chapter.description ?? "");
-    setModalType("chapter");
-  };
-
-  const openCreateLesson = (chapterId: string) => {
-    resetModal();
-    setEditingChapter(
-      chapters.find((chapter) => chapter.id === chapterId) ?? null,
-    );
-    setModalType("lesson");
-  };
-
-  const openEditLesson = (lesson: LessonListItem) => {
-    resetModal();
-    setEditingLesson(lesson);
-    setLessonTitle(lesson.title);
-    setLessonType(lesson.type);
-    setLessonDuration(lesson.duration?.toString() ?? "");
-    setModalType("lesson");
-  };
-
-  const openCreateLink = () => {
-    if (!selectedLesson) return;
-
-    resetModal();
-    setModalType("link");
-  };
-
-  const openEditAttachment = (attachment: LessonAttachment) => {
-    resetModal();
-    setEditingAttachment(attachment);
-    setAttachmentTitle(attachment.title);
-    setModalType("attachment");
-  };
-
-  const handleSaveChapter = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!id || !chapterTitle.trim()) return;
-
-    setSubmitting(true);
-    setActionError("");
-
-    try {
-      if (editingChapter) {
-        const payload: UpdateChapterPayload = {
-          title: chapterTitle.trim(),
-          description: chapterDescription.trim() || null,
-        };
-
-        await chapterApi.updateChapter(editingChapter.id, payload);
-        setSuccessMessage("Đã cập nhật chương.");
-      } else {
-        const payload: CreateChapterPayload = {
-          title: chapterTitle.trim(),
-          description: chapterDescription.trim() || null,
-          position: chapters.length + 1,
-        };
-
-        await chapterApi.createChapter(id, payload);
-        setSuccessMessage("Đã tạo chương mới.");
+        setLessonLists((previous) => ({
+          ...previous,
+          [chapterId]: data,
+        }));
+      } catch {
+        // Không hiển thị thông báo riêng.
       }
+    },
+    [queryClient],
+  );
 
-      await refreshChapters();
-      resetModal();
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể lưu chương."));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const refreshLessons = useCallback(
+    async (chapterId: string) => {
+      try {
+        const data = await queryClient.fetchQuery({
+          queryKey: ["lessons", chapterId],
+          queryFn: () => lessonApi.getLessons(chapterId),
+          staleTime: 0,
+        });
 
-  const handleDeleteChapter = async (chapter: ChapterListItem) => {
-    const confirmed = window.confirm(
-      `Bạn có chắc muốn xóa chương "${chapter.title}"? Các bài học bên trong cũng sẽ bị xóa.`,
-    );
-
-    if (!confirmed) return;
-
-    setActionError("");
-
-    try {
-      await chapterApi.deleteChapter(chapter.id);
-
-      setChapters((previous) =>
-        previous.filter((item) => item.id !== chapter.id),
-      );
-
-      setLessonLists((previous) => {
-        const next = { ...previous };
-        delete next[chapter.id];
-        return next;
-      });
-
-      setExpandedChapters((previous) =>
-        previous.filter((item) => item !== chapter.id),
-      );
-
-      if (
-        selectedLesson &&
-        lessonLists[chapter.id]?.some(
-          (lesson) => lesson.id === selectedLesson.id,
-        )
-      ) {
-        setSelectedLesson(null);
-        setPreviewAttachment(null);
+        setLessonLists((previous) => ({
+          ...previous,
+          [chapterId]: data,
+        }));
+      } catch {
+        // Giữ dữ liệu hiện tại nếu refresh thất bại.
       }
+    },
+    [queryClient],
+  );
 
-      setSuccessMessage("Đã xóa chương.");
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể xóa chương."));
-    }
-  };
+  const toggleChapter = useCallback(
+    async (chapterId: string) => {
+      const isExpanded = expandedChapters.includes(chapterId);
 
-  const handleSaveLesson = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+      if (isExpanded) {
+        setExpandedChapters((previous) =>
+          previous.filter((item) => item !== chapterId),
+        );
 
-    if (!editingChapter || !lessonTitle.trim()) return;
-
-    setSubmitting(true);
-    setActionError("");
-
-    try {
-      const duration = lessonDuration.trim() ? Number(lessonDuration) : null;
-
-      if (duration !== null && (!Number.isInteger(duration) || duration < 0)) {
-        setActionError("Thời lượng phải là số nguyên không âm.");
         return;
       }
 
-      if (editingLesson) {
-        const payload: UpdateLessonPayload = {
-          title: lessonTitle.trim(),
-          type: lessonType,
-          duration,
-        };
+      setExpandedChapters((previous) => [...previous, chapterId]);
 
-        await lessonApi.updateLesson(editingLesson.id, payload);
+      if (!lessonLists[chapterId]) {
+        await loadLessons(chapterId);
+      }
+    },
+    [expandedChapters, lessonLists, loadLessons],
+  );
 
-        if (selectedLesson?.id === editingLesson.id) {
-          await loadLessonDetail(editingLesson.id);
-        }
+  const loadLessonDetail = useCallback(async (lessonId: string) => {
+    try {
+      const data = await lessonApi.getLessonById(lessonId);
+      setSelectedLesson(data);
+    } catch {
+      setSelectedLesson(null);
+    }
+  }, []);
 
-        setSuccessMessage("Đã cập nhật bài học.");
+  const refreshSelectedLesson = useCallback(async (lessonId: string) => {
+    const data = await lessonApi.getLessonById(lessonId);
+
+    setSelectedLesson((previous) =>
+      previous?.id === lessonId ? data : previous,
+    );
+  }, []);
+
+  const closeLessonPanel = useCallback(() => {
+    setSelectedLesson(null);
+    setPreviewAttachment(null);
+  }, []);
+
+  /*
+   * ==================== CHAPTER MODAL ====================
+   */
+
+  const handleCreateChapter = useCallback(() => {
+    setEditingChapter(null);
+    setChapterForm(INITIAL_CHAPTER_FORM);
+    setShowChapterModal(true);
+  }, []);
+
+  const handleEditChapter = useCallback((chapter: ChapterListItem) => {
+    setEditingChapter(chapter);
+
+    setChapterForm({
+      title: chapter.title,
+      description: chapter.description ?? "",
+    });
+
+    setShowChapterModal(true);
+  }, []);
+
+  const handleCloseChapterModal = useCallback(() => {
+    if (submitting) return;
+
+    setShowChapterModal(false);
+    setEditingChapter(null);
+    setChapterForm(INITIAL_CHAPTER_FORM);
+  }, [submitting]);
+
+  const handleSubmitChapter = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!id || submitting) return;
+
+    const title = chapterForm.title.trim();
+    const description = chapterForm.description.trim();
+
+    if (!title) return;
+
+    setSubmitting(true);
+
+    try {
+      if (editingChapter) {
+        await chapterApi.updateChapter(editingChapter.id, {
+          title,
+          description: description || null,
+        });
       } else {
-        const currentLessons = lessonLists[editingChapter.id] ?? [];
+        const nextPosition =
+          chapters.reduce(
+            (max, chapter) => Math.max(max, chapter.position),
+            0,
+          ) + 1;
 
-        const payload: CreateLessonPayload = {
-          title: lessonTitle.trim(),
-          type: lessonType,
-          content: lessonContent.trim() || null,
-          duration,
-          position: currentLessons.length + 1,
-        };
-
-        await lessonApi.createLesson(editingChapter.id, payload);
-        setSuccessMessage("Đã tạo bài học mới.");
+        await chapterApi.createChapter(id, {
+          title,
+          description: description || null,
+          position: nextPosition,
+        });
       }
 
-      await refreshLessons(editingChapter.id);
-      resetModal();
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể lưu bài học."));
+      await refreshCourseDetail();
+
+      setShowChapterModal(false);
+      setEditingChapter(null);
+      setChapterForm(INITIAL_CHAPTER_FORM);
+    } catch {
+      // Giữ nguyên modal và dữ liệu hiện tại khi thao tác thất bại.
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteLesson = async (lesson: LessonListItem) => {
-    const confirmed = window.confirm(
-      `Bạn có chắc muốn xóa bài học "${lesson.title}"?`,
-    );
+  /*
+   * ==================== DELETE CHAPTER ====================
+   */
 
-    if (!confirmed) return;
+  const handleDeleteChapter = useCallback((chapter: ChapterListItem) => {
+    setPendingDelete({
+      type: "chapter",
+      item: chapter,
+    });
+  }, []);
 
-    setActionError("");
+  /*
+   * ==================== LESSON MODAL ====================
+   */
+
+  const handleCreateLesson = useCallback((chapterId: string) => {
+    setLessonChapterId(chapterId);
+    setEditingLesson(null);
+    setLessonForm(INITIAL_LESSON_FORM);
+    setShowLessonModal(true);
+  }, []);
+
+  const handleEditLesson = useCallback((lesson: LessonListItem) => {
+    setLessonChapterId(lesson.chapterId);
+    setEditingLesson(lesson);
+
+    setLessonForm({
+      title: lesson.title,
+      type: lesson.type,
+      content: lesson.content ?? "",
+      duration: lesson.duration?.toString() ?? "",
+    });
+
+    setShowLessonModal(true);
+  }, []);
+
+  const handleCloseLessonModal = useCallback(() => {
+    if (submitting) return;
+
+    setShowLessonModal(false);
+    setEditingLesson(null);
+    setLessonChapterId("");
+    setLessonForm(INITIAL_LESSON_FORM);
+  }, [submitting]);
+
+  const handleSubmitLesson = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!lessonChapterId || submitting) return;
+
+    const title = lessonForm.title.trim();
+    const content = lessonForm.content.trim();
+
+    const duration = lessonForm.duration.trim()
+      ? Number(lessonForm.duration)
+      : null;
+
+    if (!title) return;
+
+    if (duration !== null && (!Number.isFinite(duration) || duration <= 0)) {
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
-      await lessonApi.deleteLesson(lesson.id);
-      await refreshLessons(lesson.chapterId);
+      if (editingLesson) {
+        await lessonApi.updateLesson(editingLesson.id, {
+          title,
+          type: lessonForm.type,
+          content: content || null,
+          duration,
+        });
+      } else {
+        const currentLessons = lessonLists[lessonChapterId] ?? [];
 
-      if (selectedLesson?.id === lesson.id) {
-        setSelectedLesson(null);
-        setPreviewAttachment(null);
+        const nextPosition =
+          currentLessons.reduce(
+            (max, lesson) => Math.max(max, lesson.position),
+            0,
+          ) + 1;
+
+        await lessonApi.createLesson(lessonChapterId, {
+          title,
+          type: lessonForm.type,
+          content: content || null,
+          duration,
+          position: nextPosition,
+        });
       }
 
-      setSuccessMessage("Đã xóa bài học.");
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể xóa bài học."));
+      await refreshLessons(lessonChapterId);
+
+      if (editingLesson && editingLesson.id === selectedLesson?.id) {
+        await refreshSelectedLesson(editingLesson.id);
+      }
+
+      await refreshCourseDetail();
+
+      setShowLessonModal(false);
+      setEditingLesson(null);
+      setLessonChapterId("");
+      setLessonForm(INITIAL_LESSON_FORM);
+    } catch {
+      // Giữ nguyên modal và dữ liệu hiện tại khi thao tác thất bại.
+    } finally {
+      setSubmitting(false);
     }
   };
+
+  /*
+   * ==================== DELETE LESSON ====================
+   */
+
+  const handleDeleteLesson = useCallback((lesson: LessonListItem) => {
+    setPendingDelete({
+      type: "lesson",
+      item: lesson,
+    });
+  }, []);
+
+  /*
+   * ==================== ATTACHMENT MODAL ====================
+   */
+
+  const resetAttachmentModal = useCallback(() => {
+    if (submitting) return;
+
+    setAttachmentModalType(null);
+    setEditingAttachment(null);
+    setLinkTitle("");
+    setLinkUrl("");
+    setAttachmentTitle("");
+  }, [submitting]);
+
+  const openCreateLink = useCallback(() => {
+    if (!selectedLesson) return;
+
+    setLinkTitle("");
+    setLinkUrl("");
+    setAttachmentModalType("link");
+  }, [selectedLesson]);
+
+  const openEditAttachment = useCallback((attachment: LessonAttachment) => {
+    setEditingAttachment(attachment);
+    setAttachmentTitle(attachment.title);
+    setAttachmentModalType("attachment");
+  }, []);
+
+  /*
+   * ==================== UPLOAD ATTACHMENT ====================
+   */
 
   const handleUploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    const lessonId = selectedLesson?.id;
 
-    if (!file || !selectedLesson) return;
+    event.target.value = "";
 
-    setSubmitting(true);
-    setActionError("");
+    if (!file || !lessonId) return;
 
-    try {
-      await lessonAttachmentApi.createFileAttachment(selectedLesson.id, file);
-      await loadLessonDetail(selectedLesson.id);
-      setSuccessMessage("Đã tải tài liệu lên.");
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể tải tài liệu lên."));
-    } finally {
-      setSubmitting(false);
-      event.target.value = "";
-    }
-  };
-
-  const handleSaveLink = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!selectedLesson || !linkTitle.trim() || !linkUrl.trim()) return;
-
-    setSubmitting(true);
-    setActionError("");
+    const upload = startUpload(file, "Đang chuẩn bị tải tài liệu lên");
 
     try {
-      const payload: CreateLinkAttachmentPayload = {
-        title: linkTitle.trim(),
-        externalUrl: linkUrl.trim(),
-      };
-
-      await lessonAttachmentApi.createLinkAttachment(
-        selectedLesson.id,
-        payload,
+      await lessonAttachmentApi.createFileAttachment(
+        lessonId,
+        file,
+        upload.onProgress,
+        upload.processing,
+        upload.signal,
       );
 
-      await loadLessonDetail(selectedLesson.id);
-      setSuccessMessage("Đã thêm liên kết tài liệu.");
-      resetModal();
-    } catch (error) {
-      setActionError(
-        getErrorMessage(error, "Không thể thêm liên kết tài liệu."),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      upload.complete();
 
-  const handleSaveAttachment = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!editingAttachment || !attachmentTitle.trim()) return;
-
-    setSubmitting(true);
-    setActionError("");
-
-    try {
-      const payload: UpdateAttachmentPayload = {
-        title: attachmentTitle.trim(),
-      };
-
-      await lessonAttachmentApi.updateAttachment(editingAttachment.id, payload);
-
-      if (selectedLesson) {
-        await loadLessonDetail(selectedLesson.id);
+      try {
+        await refreshSelectedLesson(lessonId);
+      } catch {
+        // Upload đã thành công, không thay đổi trạng thái.
+      }
+    } catch (error: unknown) {
+      if (upload.signal.aborted || axios.isCancel(error)) {
+        return;
       }
 
-      setSuccessMessage("Đã cập nhật tài liệu.");
-      resetModal();
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể cập nhật tài liệu."));
+      upload.fail(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải tài liệu lên. Vui lòng thử lại.",
+      );
+    }
+  };
+
+  /*
+   * ==================== CREATE LINK ATTACHMENT ====================
+   */
+
+  const handleSaveLink = async () => {
+    if (!selectedLesson || submitting) return;
+
+    const title = linkTitle.trim();
+    const externalUrl = linkUrl.trim();
+
+    if (!title || !externalUrl) return;
+
+    setSubmitting(true);
+
+    try {
+      await lessonAttachmentApi.createLinkAttachment(selectedLesson.id, {
+        title,
+        externalUrl,
+      });
+
+      await refreshSelectedLesson(selectedLesson.id);
+
+      setAttachmentModalType(null);
+      setLinkTitle("");
+      setLinkUrl("");
+    } catch {
+      // Giữ nguyên modal và dữ liệu hiện tại khi thao tác thất bại.
     } finally {
       setSubmitting(false);
     }
   };
+
+  /*
+   * ==================== UPDATE ATTACHMENT ====================
+   */
+
+  const handleSaveAttachment = async () => {
+    if (!editingAttachment || submitting) return;
+
+    const title = attachmentTitle.trim();
+
+    if (!title) return;
+
+    setSubmitting(true);
+
+    try {
+      await lessonAttachmentApi.updateAttachment(editingAttachment.id, {
+        title,
+      });
+
+      if (selectedLesson) {
+        await refreshSelectedLesson(selectedLesson.id);
+      }
+
+      setAttachmentModalType(null);
+      setEditingAttachment(null);
+      setAttachmentTitle("");
+    } catch {
+      // Giữ nguyên modal và dữ liệu hiện tại khi thao tác thất bại.
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /*
+   * ==================== REPLACE ATTACHMENT FILE ====================
+   */
 
   const handleReplaceFile = async (
     attachment: LessonAttachment,
     file: File,
   ) => {
-    const confirmed = window.confirm(
-      `Bạn muốn thay thế file "${attachment.title}" bằng file mới?`,
-    );
+    if (!selectedLesson) return;
 
-    if (!confirmed) return;
+    const lessonId = selectedLesson.id;
 
-    setSubmitting(true);
-    setActionError("");
+    const upload = startUpload(file, "Đang chuẩn bị thay thế tài liệu");
 
     try {
-      await lessonAttachmentApi.replaceAttachmentFile(attachment.id, file);
+      await lessonAttachmentApi.replaceAttachmentFile(
+        attachment.id,
+        file,
+        upload.onProgress,
+        upload.processing,
+        upload.signal,
+      );
 
-      if (selectedLesson) {
-        await loadLessonDetail(selectedLesson.id);
+      upload.complete();
+
+      try {
+        await refreshSelectedLesson(lessonId);
+      } catch {
+        // Upload đã thành công, không thay đổi trạng thái.
+      }
+    } catch (error: unknown) {
+      if (upload.signal.aborted || axios.isCancel(error)) {
+        return;
       }
 
-      setPreviewAttachment(null);
-      setSuccessMessage("Đã thay thế file tài liệu.");
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể thay thế file."));
+      upload.fail(
+        error instanceof Error
+          ? error.message
+          : "Không thể thay thế file tài liệu. Vui lòng thử lại.",
+      );
+    }
+  };
+
+  /*
+   * ==================== DELETE ATTACHMENT ====================
+   */
+
+  const handleDeleteAttachment = useCallback((attachment: LessonAttachment) => {
+    setPendingDelete({
+      type: "attachment",
+      item: attachment,
+    });
+  }, []);
+
+  /*
+   * ==================== CONFIRM DELETE ====================
+   */
+
+  const handleCloseDeleteModal = useCallback(() => {
+    if (submitting) return;
+
+    setPendingDelete(null);
+  }, [submitting]);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete || submitting) return;
+
+    setSubmitting(true);
+
+    try {
+      if (pendingDelete.type === "chapter") {
+        const chapter = pendingDelete.item;
+
+        await chapterApi.deleteChapter(chapter.id);
+
+        setLessonLists((previous) => {
+          const next = { ...previous };
+          delete next[chapter.id];
+          return next;
+        });
+
+        queryClient.removeQueries({
+          queryKey: ["lessons", chapter.id],
+          exact: true,
+        });
+
+        setExpandedChapters((previous) =>
+          previous.filter((item) => item !== chapter.id),
+        );
+
+        if (selectedLesson?.chapterId === chapter.id) {
+          setSelectedLesson(null);
+        }
+
+        await refreshCourseDetail();
+      } else if (pendingDelete.type === "lesson") {
+        const lesson = pendingDelete.item;
+
+        await lessonApi.deleteLesson(lesson.id);
+
+        setLessonLists((previous) => ({
+          ...previous,
+          [lesson.chapterId]: (previous[lesson.chapterId] ?? []).filter(
+            (item) => item.id !== lesson.id,
+          ),
+        }));
+
+        if (selectedLesson?.id === lesson.id) {
+          setSelectedLesson(null);
+        }
+
+        await refreshCourseDetail();
+      } else {
+        const attachment = pendingDelete.item;
+
+        await lessonAttachmentApi.deleteAttachment(attachment.id);
+
+        if (selectedLesson) {
+          await refreshSelectedLesson(selectedLesson.id);
+        }
+
+        if (previewAttachment?.id === attachment.id) {
+          setPreviewAttachment(null);
+        }
+      }
+
+      setPendingDelete(null);
+    } catch {
+      // Giữ modal xác nhận để người dùng có thể thử lại.
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteAttachment = async (attachment: LessonAttachment) => {
-    const confirmed = window.confirm(
-      `Bạn có chắc muốn xóa tài liệu "${attachment.title}"?`,
-    );
+  /*
+   * ==================== ATTACHMENT PREVIEW ====================
+   */
 
-    if (!confirmed) return;
+  const handlePreviewAttachment = useCallback(
+    async (attachment: LessonAttachment) => {
+      try {
+        const latestAttachment = await lessonAttachmentApi.getAttachmentById(
+          attachment.id,
+        );
 
-    setActionError("");
+        setPreviewAttachment(latestAttachment);
+      } catch (error) {
+        console.error("Không thể lấy URL xem trước tài liệu:", error);
+
+        setPreviewAttachment({
+          ...attachment,
+          fileUrl: null,
+        });
+      }
+    },
+    [],
+  );
+
+  /*
+   * ==================== NAVIGATION ====================
+   */
+
+  const handleBack = useCallback(() => {
+    navigate("/admin/courses");
+  }, [navigate]);
+
+  /*
+   * ==================== COURSE MODAL ====================
+   */
+
+  const handleEditCourse = useCallback(() => {
+    if (!course) return;
+
+    setSelectedCourse(course);
+    setShowCourseModal(true);
+  }, [course]);
+
+  const handleCloseCourseModal = useCallback(() => {
+    setShowCourseModal(false);
+    setSelectedCourse(null);
+  }, []);
+
+  const handleCourseSuccess = useCallback(() => {
+    void refreshCourseDetail();
+  }, [refreshCourseDetail]);
+
+  /*
+   * ==================== COURSE PUBLISH ====================
+   */
+
+  const handleTogglePublish = useCallback(() => {
+    if (!course) return;
+
+    setPublishTarget(course);
+  }, [course]);
+
+  const handleClosePublishModal = useCallback(() => {
+    if (publishing) return;
+
+    setPublishTarget(null);
+  }, [publishing]);
+
+  const handleConfirmPublish = async () => {
+    if (!publishTarget || !id || publishing) return;
+
+    const isPublished = publishTarget.status === "PUBLISHED";
+
+    setPublishing(true);
 
     try {
-      await lessonAttachmentApi.deleteAttachment(attachment.id);
-
-      if (selectedLesson) {
-        await loadLessonDetail(selectedLesson.id);
+      if (isPublished) {
+        await courseApi.unpublishCourse(id);
+      } else {
+        await courseApi.publishCourse(id);
       }
 
-      if (previewAttachment?.id === attachment.id) {
-        setPreviewAttachment(null);
-      }
+      const updatedCourse = await courseApi.getCourseById(id);
 
-      setSuccessMessage("Đã xóa tài liệu.");
-    } catch (error) {
-      setActionError(getErrorMessage(error, "Không thể xóa tài liệu."));
+      queryClient.setQueryData<CourseDetailResult>(
+        ["courseDetail", id],
+        (previous) =>
+          previous
+            ? {
+                ...previous,
+                course: updatedCourse,
+              }
+            : undefined,
+      );
+
+      setPublishTarget(null);
+    } catch {
+      // Giữ modal và trạng thái hiện tại khi thao tác thất bại.
+    } finally {
+      setPublishing(false);
     }
   };
 
-  const handleCloseModalBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget && !submitting) {
-      resetModal();
-    }
-  };
+  /*
+   * ==================== INVALID ROUTE ====================
+   */
 
-  if (loading) {
-    return <Loading />;
-  }
-
-  if (pageError || !course) {
+  if (!id) {
     return (
       <div className={cx("page-state")}>
-        <Icon icon="solar:danger-circle-linear" />
-        <p>{pageError || "Không tìm thấy khóa học."}</p>
-        <button type="button" onClick={() => void loadPage()}>
-          Thử lại
+        <Icon name="error" />
+        <p>Không tìm thấy mã khóa học.</p>
+
+        <button type="button" onClick={handleBack}>
+          Quay lại
         </button>
       </div>
     );
   }
 
+  /*
+   * ==================== RENDER ====================
+   */
+
   return (
-    <div className={cx("course-detail")}>
-      <div className={cx("breadcrumb")}>
-        <button type="button" onClick={() => navigate("/admin/courses")}>
-          <Icon icon="solar:arrow-left-linear" />
-          Khóa học
-        </button>
-        <Icon icon="solar:alt-arrow-right-linear" />
-        <span>Chi tiết khóa học</span>
-      </div>
+    <main className={cx("wrapper")}>
+      <PageBreadcrumb
+        items={[
+          { label: "Quản lý" },
+          { label: "Khóa học", to: "/admin/courses" },
+          { label: course?.title || "" },
+        ]}
+      />
 
-      <section className={cx("course-header")}>
-        <div className={cx("course-header__main")}>
-          <div className={cx("course-icon")}>
-            <Icon icon="solar:book-2-linear" />
-          </div>
+      <DataState
+        loading={loading}
+        hasData={Boolean(course)}
+        error={error || null}
+        onRetry={handleRetry}
+        className={cx("course-content")}
+        fallback={<div className={cx("course-fallback")} />}
+      >
+        {course && (
+          <>
+            <CourseInfo
+              course={course}
+              chapterCount={chapters.length}
+              onEdit={handleEditCourse}
+              onTogglePublish={handleTogglePublish}
+            />
 
-          <div className={cx("course-info")}>
-            <div className={cx("course-info__top")}>
-              <span className={cx("course-code")}>{course.code}</span>
-              <span
-                className={cx(
-                  "status",
-                  `status--${course.status.toLowerCase()}`,
-                )}
-              >
-                {STATUS_LABELS[course.status] ?? course.status}
-              </span>
+            <div className={cx("content-layout")}>
+              <Curriculum
+                chapters={chapters}
+                lessonLists={lessonLists}
+                expandedChapters={expandedChapters}
+                selectedLesson={selectedLesson}
+                handlers={{
+                  onCreateChapter: handleCreateChapter,
+                  onToggleChapter: toggleChapter,
+                  onCreateLesson: handleCreateLesson,
+                  onEditChapter: handleEditChapter,
+                  onDeleteChapter: handleDeleteChapter,
+                  onLoadLessonDetail: loadLessonDetail,
+                  onEditLesson: handleEditLesson,
+                  onDeleteLesson: handleDeleteLesson,
+                }}
+              />
+
+              <LessonPanel
+                selectedLesson={selectedLesson}
+                submitting={submitting}
+                lessonTypeIcons={LESSON_TYPE_ICONS}
+                getLessonTypeLabel={getLessonTypeLabel}
+                getStatusLabel={getStatusLabel}
+                formatFileSize={formatFileSize}
+                onClose={closeLessonPanel}
+                onUploadFile={handleUploadFile}
+                onCreateLink={openCreateLink}
+                onPreviewAttachment={handlePreviewAttachment}
+                onEditAttachment={openEditAttachment}
+                onReplaceFile={handleReplaceFile}
+                onDeleteAttachment={handleDeleteAttachment}
+              />
             </div>
-
-            <h1>{course.title}</h1>
-            <p>
-              {course.subjectGrade.subject.title}
-              {course.targetYear ? ` · Năm học ${course.targetYear}` : ""}
-            </p>
-          </div>
-        </div>
-
-        <div className={cx("course-header__actions")}>
-          <button
-            type="button"
-            className={cx("button", "button--outline")}
-            onClick={() => navigate("/admin/courses")}
-          >
-            <Icon icon="solar:arrow-left-linear" />
-            Quay lại
-          </button>
-        </div>
-
-        {course.description && (
-          <p className={cx("course-description")}>{course.description}</p>
+          </>
         )}
+      </DataState>
 
-        <div className={cx("course-stats")}>
-          <div>
-            <Icon icon="solar:folder-with-files-linear" />
-            <span>{chapters.length} chương</span>
-          </div>
-          <div>
-            <Icon icon="solar:users-group-rounded-linear" />
-            <span>{course._count.classes} lớp học</span>
-          </div>
-          <div>
-            <Icon icon="solar:user-linear" />
-            <span>{course.createdBy.name}</span>
-          </div>
-        </div>
-      </section>
-
-      {(actionError || successMessage) && (
-        <div
-          className={cx(
-            "feedback",
-            actionError ? "feedback--error" : "feedback--success",
-          )}
-        >
-          <Icon
-            icon={
-              actionError
-                ? "solar:danger-circle-linear"
-                : "solar:check-circle-linear"
-            }
-          />
-          <span>{actionError || successMessage}</span>
-          <button
-            type="button"
-            aria-label="Đóng thông báo"
-            onClick={() => {
-              setActionError("");
-              setSuccessMessage("");
-            }}
-          >
-            <Icon icon="solar:close-circle-linear" />
-          </button>
-        </div>
-      )}
-
-      <div className={cx("content-layout")}>
-        <section className={cx("curriculum")}>
-          <div className={cx("section-heading")}>
-            <div>
-              <h2>Nội dung khóa học</h2>
-              <p>Quản lý chương và bài học của khóa học.</p>
-            </div>
-
-            <button
-              type="button"
-              className={cx("button", "button--primary")}
-              onClick={openCreateChapter}
-            >
-              <Icon icon="solar:add-circle-linear" />
-              Thêm chương
-            </button>
-          </div>
-
-          {chapters.length === 0 ? (
-            <div className={cx("empty-state")}>
-              <div className={cx("empty-state__icon")}>
-                <Icon icon="solar:folder-open-linear" />
-              </div>
-              <h3>Chưa có chương học</h3>
-              <p>Thêm chương đầu tiên để bắt đầu xây dựng nội dung khóa học.</p>
-              <button
-                type="button"
-                className={cx("button", "button--primary")}
-                onClick={openCreateChapter}
-              >
-                <Icon icon="solar:add-circle-linear" />
-                Thêm chương đầu tiên
-              </button>
-            </div>
-          ) : (
-            <div className={cx("chapter-list")}>
-              {chapters.map((chapter) => {
-                const isExpanded = expandedChapters.includes(chapter.id);
-                const lessons = lessonLists[chapter.id] ?? [];
-
-                return (
-                  <article className={cx("chapter")} key={chapter.id}>
-                    <div className={cx("chapter__header")}>
-                      <button
-                        type="button"
-                        className={cx("chapter__toggle")}
-                        onClick={() => void toggleChapter(chapter.id)}
-                        aria-expanded={isExpanded}
-                      >
-                        <Icon
-                          icon={
-                            isExpanded
-                              ? "solar:alt-arrow-down-linear"
-                              : "solar:alt-arrow-right-linear"
-                          }
-                        />
-                        <span className={cx("chapter__number")}>
-                          {chapter.position}
-                        </span>
-                        <span className={cx("chapter__title")}>
-                          {chapter.title}
-                        </span>
-                        <span className={cx("chapter__count")}>
-                          {chapter._count.lessons} bài học
-                        </span>
-                      </button>
-
-                      <div className={cx("chapter__actions")}>
-                        <button
-                          type="button"
-                          title="Thêm bài học"
-                          aria-label="Thêm bài học"
-                          onClick={() => openCreateLesson(chapter.id)}
-                        >
-                          <Icon icon="solar:add-circle-linear" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Sửa chương"
-                          aria-label="Sửa chương"
-                          onClick={() => openEditChapter(chapter)}
-                        >
-                          <Icon icon="solar:pen-linear" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Xóa chương"
-                          aria-label="Xóa chương"
-                          onClick={() => void handleDeleteChapter(chapter)}
-                        >
-                          <Icon icon="solar:trash-bin-trash-linear" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <div className={cx("chapter__body")}>
-                        {chapter.description && (
-                          <p className={cx("chapter__description")}>
-                            {chapter.description}
-                          </p>
-                        )}
-
-                        {lessons.length === 0 ? (
-                          <div className={cx("lesson-empty")}>
-                            <span>Chương này chưa có bài học.</span>
-                            <button
-                              type="button"
-                              onClick={() => openCreateLesson(chapter.id)}
-                            >
-                              Thêm bài học
-                            </button>
-                          </div>
-                        ) : (
-                          <div className={cx("lesson-list")}>
-                            {lessons.map((lesson) => (
-                              <div
-                                className={cx(
-                                  "lesson",
-                                  selectedLesson?.id === lesson.id &&
-                                    "lesson--active",
-                                )}
-                                key={lesson.id}
-                              >
-                                <button
-                                  type="button"
-                                  className={cx("lesson__main")}
-                                  onClick={() =>
-                                    void loadLessonDetail(lesson.id)
-                                  }
-                                >
-                                  <Icon
-                                    className={cx("lesson__icon")}
-                                    icon={LESSON_TYPE_ICONS[lesson.type]}
-                                  />
-                                  <span className={cx("lesson__info")}>
-                                    <strong>{lesson.title}</strong>
-                                    <small>
-                                      {
-                                        LESSON_TYPES.find(
-                                          (item) => item.value === lesson.type,
-                                        )?.label
-                                      }
-                                      {lesson.duration
-                                        ? ` · ${lesson.duration} phút`
-                                        : ""}
-                                      {` · ${lesson._count.attachments} tài liệu`}
-                                    </small>
-                                  </span>
-                                  <span
-                                    className={cx(
-                                      "status",
-                                      `status--${lesson.status.toLowerCase()}`,
-                                    )}
-                                  >
-                                    {STATUS_LABELS[lesson.status] ??
-                                      lesson.status}
-                                  </span>
-                                </button>
-
-                                <div className={cx("lesson__actions")}>
-                                  <button
-                                    type="button"
-                                    title="Sửa bài học"
-                                    aria-label="Sửa bài học"
-                                    onClick={() => openEditLesson(lesson)}
-                                  >
-                                    <Icon icon="solar:pen-linear" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Xóa bài học"
-                                    aria-label="Xóa bài học"
-                                    onClick={() =>
-                                      void handleDeleteLesson(lesson)
-                                    }
-                                  >
-                                    <Icon icon="solar:trash-bin-trash-linear" />
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          className={cx("add-lesson")}
-                          onClick={() => openCreateLesson(chapter.id)}
-                        >
-                          <Icon icon="solar:add-circle-linear" />
-                          Thêm bài học
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <aside className={cx("lesson-panel")}>
-          {!selectedLesson ? (
-            <div className={cx("lesson-placeholder")}>
-              <div>
-                <Icon icon="solar:document-text-linear" />
-              </div>
-              <h3>Chi tiết bài học</h3>
-              <p>Chọn một bài học để xem nội dung và quản lý tài liệu.</p>
-            </div>
-          ) : (
-            <>
-              <div className={cx("lesson-panel__header")}>
-                <div>
-                  <span className={cx("panel-eyebrow")}>BÀI HỌC</span>
-                  <h2>{selectedLesson.title}</h2>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Đóng chi tiết bài học"
-                  onClick={() => {
-                    setSelectedLesson(null);
-                    setPreviewAttachment(null);
-                  }}
-                >
-                  <Icon icon="solar:close-circle-linear" />
-                </button>
-              </div>
-
-              <div className={cx("lesson-summary")}>
-                <span>
-                  <Icon icon={LESSON_TYPE_ICONS[selectedLesson.type]} />
-                  {
-                    LESSON_TYPES.find(
-                      (item) => item.value === selectedLesson.type,
-                    )?.label
-                  }
-                </span>
-                {selectedLesson.duration !== null && (
-                  <span>
-                    <Icon icon="solar:clock-circle-linear" />
-                    {selectedLesson.duration} phút
-                  </span>
-                )}
-                <span
-                  className={cx(
-                    "status",
-                    `status--${selectedLesson.status.toLowerCase()}`,
-                  )}
-                >
-                  {STATUS_LABELS[selectedLesson.status] ??
-                    selectedLesson.status}
-                </span>
-              </div>
-
-              {selectedLesson.content && (
-                <div className={cx("lesson-content")}>
-                  <h3>Nội dung</h3>
-                  <p>{selectedLesson.content}</p>
-                </div>
-              )}
-
-              <div className={cx("attachment-section")}>
-                <div className={cx("attachment-heading")}>
-                  <div>
-                    <h3>Tài liệu bài học</h3>
-                    <p>{selectedLesson.attachments.length} tài liệu</p>
-                  </div>
-                </div>
-
-                <div className={cx("attachment-actions")}>
-                  <label
-                    className={cx("button", "button--outline", {
-                      "button--disabled": submitting,
-                    })}
-                  >
-                    <Icon icon="solar:upload-linear" />
-                    Tải file lên
-                    <input
-                      type="file"
-                      hidden
-                      disabled={submitting}
-                      onChange={(event) => void handleUploadFile(event)}
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    className={cx("button", "button--outline")}
-                    onClick={openCreateLink}
-                  >
-                    <Icon icon="solar:link-linear" />
-                    Thêm liên kết
-                  </button>
-                </div>
-
-                {selectedLesson.attachments.length === 0 ? (
-                  <div className={cx("attachment-empty")}>
-                    <Icon icon="solar:paperclip-linear" />
-                    <p>Chưa có tài liệu đính kèm.</p>
-                  </div>
-                ) : (
-                  <div className={cx("attachment-list")}>
-                    {selectedLesson.attachments.map((attachment) => (
-                      <div className={cx("attachment")} key={attachment.id}>
-                        <div className={cx("attachment__icon")}>
-                          <Icon
-                            icon={
-                              attachment.type === "FILE"
-                                ? "solar:file-text-linear"
-                                : "solar:link-linear"
-                            }
-                          />
-                        </div>
-
-                        <div className={cx("attachment__info")}>
-                          <strong>{attachment.title}</strong>
-                          <small>
-                            {attachment.type === "FILE"
-                              ? `${attachment.fileName ?? "Tệp đính kèm"} · ${formatFileSize(attachment.size)}`
-                              : "Liên kết bên ngoài"}
-                          </small>
-                        </div>
-
-                        <div className={cx("attachment__actions")}>
-                          {attachment.type === "FILE" && attachment.fileUrl && (
-                            <button
-                              type="button"
-                              title="Xem trước tài liệu"
-                              aria-label="Xem trước tài liệu"
-                              onClick={() => setPreviewAttachment(attachment)}
-                            >
-                              <Icon icon="solar:eye-linear" />
-                            </button>
-                          )}
-
-                          {attachment.type === "LINK" &&
-                            attachment.externalUrl && (
-                              <a
-                                href={attachment.externalUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Mở liên kết"
-                              >
-                                <Icon icon="solar:external-link-linear" />
-                              </a>
-                            )}
-
-                          <button
-                            type="button"
-                            title="Sửa tên tài liệu"
-                            aria-label="Sửa tên tài liệu"
-                            onClick={() => openEditAttachment(attachment)}
-                          >
-                            <Icon icon="solar:pen-linear" />
-                          </button>
-
-                          {attachment.type === "FILE" && (
-                            <label
-                              title="Thay thế file"
-                              className={cx("replace-file")}
-                            >
-                              <Icon icon="solar:refresh-linear" />
-                              <input
-                                type="file"
-                                hidden
-                                disabled={submitting}
-                                onChange={(event) => {
-                                  const file = event.target.files?.[0];
-
-                                  if (file) {
-                                    void handleReplaceFile(attachment, file);
-                                  }
-
-                                  event.target.value = "";
-                                }}
-                              />
-                            </label>
-                          )}
-
-                          <button
-                            type="button"
-                            title="Xóa tài liệu"
-                            aria-label="Xóa tài liệu"
-                            onClick={() =>
-                              void handleDeleteAttachment(attachment)
-                            }
-                          >
-                            <Icon icon="solar:trash-bin-trash-linear" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </aside>
-      </div>
-
-      {modalType && (
-        <div
-          className={cx("modal-backdrop")}
-          onMouseDown={handleCloseModalBackdrop}
-        >
-          <div
-            className={cx("modal")}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="course-modal-title"
-          >
-            <div className={cx("modal__header")}>
-              <h2 id="course-modal-title">
-                {modalType === "chapter" &&
-                  (editingChapter ? "Chỉnh sửa chương" : "Thêm chương mới")}
-                {modalType === "lesson" &&
-                  (editingLesson ? "Chỉnh sửa bài học" : "Thêm bài học mới")}
-                {modalType === "link" && "Thêm liên kết tài liệu"}
-                {modalType === "attachment" && "Chỉnh sửa tài liệu"}
-              </h2>
-
-              <button
-                type="button"
-                aria-label="Đóng"
-                disabled={submitting}
-                onClick={resetModal}
-              >
-                <Icon icon="solar:close-circle-linear" />
-              </button>
-            </div>
-
-            {modalType === "chapter" && (
-              <form onSubmit={handleSaveChapter}>
-                <div className={cx("form-group")}>
-                  <label htmlFor="chapter-title">Tên chương</label>
-                  <input
-                    id="chapter-title"
-                    value={chapterTitle}
-                    onChange={(event) => setChapterTitle(event.target.value)}
-                    placeholder="Nhập tên chương"
-                    maxLength={255}
-                    required
-                  />
-                </div>
-
-                <div className={cx("form-group")}>
-                  <label htmlFor="chapter-description">Mô tả</label>
-                  <textarea
-                    id="chapter-description"
-                    value={chapterDescription}
-                    onChange={(event) =>
-                      setChapterDescription(event.target.value)
-                    }
-                    placeholder="Mô tả nội dung chương..."
-                    rows={4}
-                  />
-                </div>
-
-                <div className={cx("modal__footer")}>
-                  <button
-                    type="button"
-                    className={cx("button", "button--outline")}
-                    disabled={submitting}
-                    onClick={resetModal}
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className={cx("button", "button--primary")}
-                    disabled={submitting || !chapterTitle.trim()}
-                  >
-                    {submitting ? "Đang lưu..." : "Lưu chương"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {modalType === "lesson" && (
-              <form onSubmit={handleSaveLesson}>
-                <div className={cx("form-group")}>
-                  <label htmlFor="lesson-title">Tên bài học</label>
-                  <input
-                    id="lesson-title"
-                    value={lessonTitle}
-                    onChange={(event) => setLessonTitle(event.target.value)}
-                    placeholder="Nhập tên bài học"
-                    maxLength={255}
-                    required
-                  />
-                </div>
-
-                <div className={cx("form-row")}>
-                  <div className={cx("form-group")}>
-                    <label htmlFor="lesson-type">Loại bài học</label>
-                    <select
-                      id="lesson-type"
-                      value={lessonType}
-                      onChange={(event) =>
-                        setLessonType(event.target.value as LessonType)
-                      }
-                    >
-                      {LESSON_TYPES.map((item) => (
-                        <option value={item.value} key={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className={cx("form-group")}>
-                    <label htmlFor="lesson-duration">Thời lượng (phút)</label>
-                    <input
-                      id="lesson-duration"
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={lessonDuration}
-                      onChange={(event) =>
-                        setLessonDuration(event.target.value)
-                      }
-                      placeholder="Ví dụ: 15"
-                    />
-                  </div>
-                </div>
-
-                {!editingLesson && (
-                  <div className={cx("form-group")}>
-                    <label htmlFor="lesson-content">Nội dung</label>
-                    <textarea
-                      id="lesson-content"
-                      value={lessonContent}
-                      onChange={(event) => setLessonContent(event.target.value)}
-                      placeholder="Nhập nội dung giới thiệu bài học..."
-                      rows={4}
-                    />
-                  </div>
-                )}
-
-                <div className={cx("modal__footer")}>
-                  <button
-                    type="button"
-                    className={cx("button", "button--outline")}
-                    disabled={submitting}
-                    onClick={resetModal}
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className={cx("button", "button--primary")}
-                    disabled={submitting || !lessonTitle.trim()}
-                  >
-                    {submitting ? "Đang lưu..." : "Lưu bài học"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {modalType === "link" && (
-              <form onSubmit={handleSaveLink}>
-                <div className={cx("form-group")}>
-                  <label htmlFor="link-title">Tên tài liệu</label>
-                  <input
-                    id="link-title"
-                    value={linkTitle}
-                    onChange={(event) => setLinkTitle(event.target.value)}
-                    placeholder="Ví dụ: Video bài giảng"
-                    maxLength={255}
-                    required
-                  />
-                </div>
-
-                <div className={cx("form-group")}>
-                  <label htmlFor="link-url">Đường dẫn</label>
-                  <input
-                    id="link-url"
-                    type="url"
-                    value={linkUrl}
-                    onChange={(event) => setLinkUrl(event.target.value)}
-                    placeholder="https://..."
-                    maxLength={1000}
-                    required
-                  />
-                </div>
-
-                <div className={cx("modal__footer")}>
-                  <button
-                    type="button"
-                    className={cx("button", "button--outline")}
-                    disabled={submitting}
-                    onClick={resetModal}
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className={cx("button", "button--primary")}
-                    disabled={
-                      submitting || !linkTitle.trim() || !linkUrl.trim()
-                    }
-                  >
-                    {submitting ? "Đang lưu..." : "Thêm liên kết"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {modalType === "attachment" && (
-              <form onSubmit={handleSaveAttachment}>
-                <div className={cx("form-group")}>
-                  <label htmlFor="attachment-title">Tên tài liệu</label>
-                  <input
-                    id="attachment-title"
-                    value={attachmentTitle}
-                    onChange={(event) => setAttachmentTitle(event.target.value)}
-                    placeholder="Nhập tên tài liệu"
-                    maxLength={255}
-                    required
-                  />
-                </div>
-
-                <div className={cx("modal__footer")}>
-                  <button
-                    type="button"
-                    className={cx("button", "button--outline")}
-                    disabled={submitting}
-                    onClick={resetModal}
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className={cx("button", "button--primary")}
-                    disabled={submitting || !attachmentTitle.trim()}
-                  >
-                    {submitting ? "Đang lưu..." : "Lưu thay đổi"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {previewAttachment && (
-        <AttachmentPreview
-          attachment={previewAttachment}
-          onClose={() => setPreviewAttachment(null)}
+      {/* Edit course */}
+      {showCourseModal && selectedCourse && (
+        <CourseModal
+          key={selectedCourse.id}
+          course={selectedCourse}
+          subjects={subjects}
+          onClose={handleCloseCourseModal}
+          onSuccess={handleCourseSuccess}
         />
       )}
-    </div>
+
+      {/* Create / edit chapter */}
+      {showChapterModal && (
+        <ChapterModal
+          editing={Boolean(editingChapter)}
+          values={chapterForm}
+          submitting={submitting}
+          onChange={setChapterForm}
+          onClose={handleCloseChapterModal}
+          onSubmit={(event) => void handleSubmitChapter(event)}
+        />
+      )}
+
+      {/* Create / edit lesson */}
+      {showLessonModal && (
+        <LessonModal
+          editing={Boolean(editingLesson)}
+          values={lessonForm}
+          submitting={submitting}
+          onChange={setLessonForm}
+          onClose={handleCloseLessonModal}
+          onSubmit={(event) => void handleSubmitLesson(event)}
+        />
+      )}
+
+      {/* Create link / edit attachment */}
+      <AttachmentModal
+        type={attachmentModalType}
+        linkTitle={linkTitle}
+        linkUrl={linkUrl}
+        attachmentTitle={attachmentTitle}
+        submitting={submitting}
+        onLinkTitleChange={setLinkTitle}
+        onLinkUrlChange={setLinkUrl}
+        onAttachmentTitleChange={setAttachmentTitle}
+        onSaveLink={() => void handleSaveLink()}
+        onSaveAttachment={() => void handleSaveAttachment()}
+        onClose={resetAttachmentModal}
+      />
+
+      {/* Preview attachment */}
+      <AttachmentPreview
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
+
+      {/* Confirm delete */}
+      {pendingDelete && (
+        <Modal
+          title={
+            pendingDelete.type === "chapter"
+              ? "Xóa chương học?"
+              : pendingDelete.type === "lesson"
+                ? "Xóa bài học?"
+                : "Xóa tài liệu?"
+          }
+          description={
+            pendingDelete.type === "chapter"
+              ? `Bạn có chắc chắn muốn xóa chương "${pendingDelete.item.title}" không? Các bài học thuộc chương cũng có thể bị ảnh hưởng.`
+              : pendingDelete.type === "lesson"
+                ? `Bạn có chắc chắn muốn xóa bài học "${pendingDelete.item.title}" không?`
+                : `Bạn có chắc chắn muốn xóa tài liệu "${pendingDelete.item.title}" không?`
+          }
+          onClose={handleCloseDeleteModal}
+          loading={submitting}
+          confirm
+          confirmText="Xóa"
+          cancelText="Hủy"
+          confirmVariant="danger"
+          onConfirm={handleConfirmDelete}
+        />
+      )}
+
+      {/* Confirm publish / unpublish */}
+      {publishTarget && (
+        <Modal
+          title={
+            publishTarget.status === "PUBLISHED"
+              ? "Gỡ xuất bản khóa học?"
+              : "Xuất bản khóa học?"
+          }
+          description={
+            publishTarget.status === "PUBLISHED"
+              ? `Bạn có chắc chắn muốn gỡ xuất bản khóa học "${publishTarget.title}" không?`
+              : `Bạn có chắc chắn muốn xuất bản khóa học "${publishTarget.title}" không?`
+          }
+          onClose={handleClosePublishModal}
+          loading={publishing}
+          confirm
+          confirmText={
+            publishTarget.status === "PUBLISHED" ? "Gỡ xuất bản" : "Xuất bản"
+          }
+          cancelText="Hủy"
+          confirmVariant={
+            publishTarget.status === "PUBLISHED" ? "danger" : "primary"
+          }
+          onConfirm={handleConfirmPublish}
+        />
+      )}
+    </main>
   );
 }
-
-export default CourseDetail;

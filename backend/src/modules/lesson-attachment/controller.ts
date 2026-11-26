@@ -1,18 +1,36 @@
 import type { NextFunction, Request, Response } from "express";
 
-import { sendResponse } from "../../core/response";
 import { AppError } from "../../core/error";
+import { sendResponse } from "../../core/response";
 
 import * as attachmentService from "./service";
+
+import type {
+  LessonIdParamsDto,
+  AttachmentIdParamsDto,
+} from "./dto/attachmentParams";
 
 import type { ListAttachmentsQueryDto } from "./dto/listAttachments";
 import type { CreateLinkAttachmentDto } from "./dto/createLinkAttachment";
 import type { UpdateAttachmentDto } from "./dto/updateAttachment";
-
 import type {
-  LessonIdParams,
-  AttachmentIdParams,
-} from "./dto/attachmentParams";
+  CreateFileUploadDto,
+  CompleteFileUploadDto,
+} from "./dto/fileUpload";
+
+import type { AppAbility } from "../access/casl-prisma";
+
+/*
+ * -------------------- HELPERS --------------------
+ */
+
+const getAbility = (req: Request): AppAbility => {
+  if (!req.ability) {
+    throw AppError.unauthorized("Access ability is not available");
+  }
+
+  return req.ability;
+};
 
 /*
  * -------------------- GET ATTACHMENTS --------------------
@@ -24,24 +42,18 @@ export const getAttachments = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
-
-    const params = res.locals.validated.params as LessonIdParams;
+    const { lessonId } = res.locals.validated.params as LessonIdParamsDto;
     const query = res.locals.validated.query as ListAttachmentsQueryDto;
 
     const attachments = await attachmentService.getAttachments(
-      req.ability,
-      params.lessonId,
+      getAbility(req),
+      lessonId,
       query,
     );
 
     sendResponse(res, 200, {
-      message: "Get attachments successfully",
-      data: {
-        attachments,
-      },
+      message: "Attachments retrieved successfully",
+      data: attachments,
     });
   } catch (error) {
     next(error);
@@ -58,19 +70,15 @@ export const getAttachmentById = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
-
-    const params = res.locals.validated.params as AttachmentIdParams;
+    const { id } = res.locals.validated.params as AttachmentIdParamsDto;
 
     const attachment = await attachmentService.getAttachmentById(
-      req.ability,
-      params.id,
+      getAbility(req),
+      id,
     );
 
     sendResponse(res, 200, {
-      message: "Get attachment successfully",
+      message: "Attachment retrieved successfully",
       data: attachment,
     });
   } catch (error) {
@@ -79,33 +87,54 @@ export const getAttachmentById = async (
 };
 
 /*
- * -------------------- CREATE FILE ATTACHMENT --------------------
+ * -------------------- CREATE FILE: PRESIGN --------------------
  */
 
-export const createFileAttachment = async (
+export const createFileUploadUrl = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
+    const { lessonId } = res.locals.validated.params as LessonIdParamsDto;
+    const input = res.locals.validated.body as CreateFileUploadDto;
 
-    const params = res.locals.validated.params as LessonIdParams;
+    const result = await attachmentService.createFileUploadUrl(
+      getAbility(req),
+      lessonId,
+      input,
+    );
 
-    if (!req.file) {
-      throw AppError.badRequest("Please select a file to upload");
-    }
+    sendResponse(res, 200, {
+      message: "Upload URL created successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
-    const attachment = await attachmentService.createFileAttachment(
-      req.ability,
-      params.lessonId,
-      req.file,
+/*
+ * -------------------- CREATE FILE: COMPLETE --------------------
+ */
+
+export const completeFileAttachmentUpload = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const { lessonId } = res.locals.validated.params as LessonIdParamsDto;
+    const input = res.locals.validated.body as CompleteFileUploadDto;
+
+    const attachment = await attachmentService.completeFileAttachmentUpload(
+      getAbility(req),
+      lessonId,
+      input,
     );
 
     sendResponse(res, 201, {
-      message: "Upload attachment successfully",
+      message: "Attachment created successfully",
       data: attachment,
     });
   } catch (error) {
@@ -123,21 +152,17 @@ export const createLinkAttachment = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
-
-    const params = res.locals.validated.params as LessonIdParams;
-    const body = res.locals.validated.body as CreateLinkAttachmentDto;
+    const { lessonId } = res.locals.validated.params as LessonIdParamsDto;
+    const input = res.locals.validated.body as CreateLinkAttachmentDto;
 
     const attachment = await attachmentService.createLinkAttachment(
-      req.ability,
-      params.lessonId,
-      body,
+      getAbility(req),
+      lessonId,
+      input,
     );
 
     sendResponse(res, 201, {
-      message: "Create link attachment successfully",
+      message: "Attachment created successfully",
       data: attachment,
     });
   } catch (error) {
@@ -155,21 +180,17 @@ export const updateAttachment = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
-
-    const params = res.locals.validated.params as AttachmentIdParams;
-    const body = res.locals.validated.body as UpdateAttachmentDto;
+    const { id } = res.locals.validated.params as AttachmentIdParamsDto;
+    const input = res.locals.validated.body as UpdateAttachmentDto;
 
     const attachment = await attachmentService.updateAttachment(
-      req.ability,
-      params.id,
-      body,
+      getAbility(req),
+      id,
+      input,
     );
 
     sendResponse(res, 200, {
-      message: "Update attachment successfully",
+      message: "Attachment updated successfully",
       data: attachment,
     });
   } catch (error) {
@@ -178,33 +199,54 @@ export const updateAttachment = async (
 };
 
 /*
- * -------------------- REPLACE FILE --------------------
+ * -------------------- REPLACE FILE: PRESIGN --------------------
  */
 
-export const replaceAttachmentFile = async (
+export const createReplaceFileUploadUrl = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
+    const { id } = res.locals.validated.params as AttachmentIdParamsDto;
+    const input = res.locals.validated.body as CreateFileUploadDto;
 
-    const params = res.locals.validated.params as AttachmentIdParams;
-
-    if (!req.file) {
-      throw AppError.badRequest("Please select a file to upload");
-    }
-
-    const attachment = await attachmentService.replaceAttachmentFile(
-      req.ability,
-      params.id,
-      req.file,
+    const result = await attachmentService.createReplaceFileUploadUrl(
+      getAbility(req),
+      id,
+      input,
     );
 
     sendResponse(res, 200, {
-      message: "Replace attachment file successfully",
+      message: "Replacement upload URL created successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/*
+ * -------------------- REPLACE FILE: COMPLETE --------------------
+ */
+
+export const completeReplaceFileUpload = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const { id } = res.locals.validated.params as AttachmentIdParamsDto;
+    const input = res.locals.validated.body as CompleteFileUploadDto;
+
+    const attachment = await attachmentService.completeReplaceFileUpload(
+      getAbility(req),
+      id,
+      input,
+    );
+
+    sendResponse(res, 200, {
+      message: "Attachment file replaced successfully",
       data: attachment,
     });
   } catch (error) {
@@ -222,16 +264,13 @@ export const deleteAttachment = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    if (!req.ability) {
-      throw AppError.unauthorized("Authorization ability not initialized");
-    }
+    const { id } = res.locals.validated.params as AttachmentIdParamsDto;
 
-    const params = res.locals.validated.params as AttachmentIdParams;
-
-    await attachmentService.deleteAttachment(req.ability, params.id);
+    await attachmentService.deleteAttachment(getAbility(req), id);
 
     sendResponse(res, 200, {
-      message: "Delete attachment successfully",
+      message: "Attachment deleted successfully",
+      data: null,
     });
   } catch (error) {
     next(error);

@@ -59,13 +59,7 @@ const questionApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.questions) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách câu hỏi không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async getQuestionById(id: string): Promise<Question> {
@@ -73,13 +67,7 @@ const questionApi = {
       `/questions/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không tìm thấy câu hỏi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async createQuestion(payload: CreateQuestionPayload): Promise<Question> {
@@ -88,13 +76,7 @@ const questionApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể tạo câu hỏi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async updateQuestion(
@@ -106,13 +88,7 @@ const questionApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật câu hỏi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async deleteQuestion(id: string): Promise<void> {

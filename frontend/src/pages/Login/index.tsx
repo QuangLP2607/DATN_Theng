@@ -5,56 +5,58 @@ import LoginIntro from "./components/LoginIntro";
 import LoginForm from "./components/LoginForm";
 
 import authApi from "@/services/auth";
+import type { SignInPayload } from "@/services/auth";
 import { useAuth } from "@/app/providers/Auth/useAuth";
+import Alert, { type AlertData } from "@/components/feedback/Alert";
+
+import type { Role } from "@/interfaces/user";
 
 import styles from "./Login.module.scss";
 
 const cx = classNames.bind(styles);
 
-export type LoginRole = "student" | "teacher" | "admin";
-
-export interface LoginCredentials {
-  email: string;
-  password: string;
-  role: LoginRole;
-}
-
-const LOGIN_ERROR = "Email hoặc mật khẩu không chính xác. Vui lòng thử lại.";
-
 export default function LoginPage() {
   const { login } = useAuth();
 
-  const [selectedRole, setSelectedRole] = useState<LoginRole>("student");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [selectedRole, setSelectedRole] = useState<Role>("STUDENT");
+  const [alert, setAlert] = useState<AlertData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const submittingRef = useRef(false);
 
-  const handleLogin = async (credentials: LoginCredentials) => {
+  const clearAlert = () => setAlert(null);
+
+  const handleRoleChange = (role: Role) => {
+    setSelectedRole(role);
+    clearAlert();
+  };
+
+  const handleLogin = async (
+    credentials: Pick<SignInPayload, "email" | "password">,
+  ) => {
     if (submittingRef.current) return;
 
     submittingRef.current = true;
     setIsLoading(true);
-    setErrorMessage("");
+    clearAlert();
 
     try {
       const response = await authApi.signIn({
-        email: credentials.email,
-        password: credentials.password,
+        ...credentials,
+        role: selectedRole,
       });
 
-      const expectedRole = credentials.role.toUpperCase();
-
-      if (response.user.role !== expectedRole) {
-        setErrorMessage(LOGIN_ERROR);
-        return;
-      }
-
-      // PublicRoute tự điều hướng khi AuthContext cập nhật.
-      login(response.accessToken, response.user);
+      await login(response.accessToken);
     } catch (error) {
-      console.error("Login failed:", error);
-      setErrorMessage(LOGIN_ERROR);
+      setAlert({
+        type: "error",
+        title: "Đăng nhập thất bại",
+        content:
+          error instanceof Error
+            ? error.message
+            : "Đăng nhập thất bại. Vui lòng thử lại.",
+        duration: 3000,
+      });
     } finally {
       submittingRef.current = false;
       setIsLoading(false);
@@ -68,12 +70,13 @@ export default function LoginPage() {
 
         <LoginForm
           selectedRole={selectedRole}
-          onRoleChange={setSelectedRole}
+          onRoleChange={handleRoleChange}
           onLogin={handleLogin}
           isLoading={isLoading}
-          errorMessage={errorMessage}
         />
       </div>
+
+      {alert && <Alert alert={alert} clearAlert={clearAlert} />}
     </main>
   );
 }

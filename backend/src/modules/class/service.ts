@@ -141,7 +141,9 @@ const getEnrollmentAccessWhere = (
 
 const assertClassAccess = (ability: AppAbility, action: AccessAction): void => {
   if (!ability.can(action, "Class")) {
-    throw AppError.forbidden("You do not have permission to manage classes");
+    throw AppError.forbidden(
+      "Bạn không có quyền thực hiện thao tác với lớp học.",
+    );
   }
 };
 
@@ -167,7 +169,7 @@ const validateClassDates = (
   endAt?: Date | null,
 ): void => {
   if (startAt && endAt && startAt > endAt) {
-    throw AppError.badRequest("Class end date must be after start date");
+    throw AppError.badRequest("Ngày kết thúc lớp học phải sau ngày bắt đầu.");
   }
 };
 
@@ -179,16 +181,22 @@ const validateClassCapacity = async (
     return;
   }
 
-  const activeStudents = await prisma.enrollment.count({
-    where: {
-      classId,
-      status: EnrollmentStatus.ACTIVE,
-    },
-  });
+  const activeStudents = await prisma.enrollment
+    .count({
+      where: {
+        classId,
+        status: EnrollmentStatus.ACTIVE,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu đăng ký lớp học không hợp lệ.",
+      }),
+    );
 
   if (maxStudents < activeStudents) {
     throw AppError.conflict(
-      "Maximum students cannot be lower than current active enrollments",
+      "Sĩ số tối đa không thể thấp hơn số học sinh đang hoạt động trong lớp.",
     );
   }
 };
@@ -200,19 +208,25 @@ const getAccessibleClass = async (
 ) => {
   const accessWhere = getClassAccessWhere(ability, action);
 
-  const classItem = await prisma.class.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
-      status: true,
-      maxStudents: true,
-    },
-  });
+  const classItem = await prisma.class
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
+        status: true,
+        maxStudents: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy lớp học.",
+      }),
+    );
 
   if (!classItem) {
-    throw AppError.notFound("Class not found");
+    throw AppError.notFound("Không tìm thấy lớp học.");
   }
 
   return classItem;
@@ -269,17 +283,23 @@ export const getClasses = async (
     [sortBy]: order,
   };
 
-  const [classes, total] = await prisma.$transaction([
-    prisma.class.findMany({
-      where,
-      select: classListSelect,
-      orderBy: [orderBy, { id: "asc" }],
-      skip,
-      take: limit,
-    }),
+  const [classes, total] = await prisma
+    .$transaction([
+      prisma.class.findMany({
+        where,
+        select: classListSelect,
+        orderBy: [orderBy, { id: "asc" }],
+        skip,
+        take: limit,
+      }),
 
-    prisma.class.count({ where }),
-  ]);
+      prisma.class.count({ where }),
+    ])
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu liên quan đến lớp học không hợp lệ.",
+      }),
+    );
 
   return {
     classes,
@@ -302,15 +322,21 @@ export const getClassById = async (
 ): Promise<ClassDetailResponse> => {
   const accessWhere = getClassAccessWhere(ability, AccessAction.READ);
 
-  const classItem = await prisma.class.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: classDetailSelect,
-  });
+  const classItem = await prisma.class
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: classDetailSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy lớp học.",
+      }),
+    );
 
   if (!classItem) {
-    throw AppError.notFound("Class not found");
+    throw AppError.notFound("Không tìm thấy lớp học.");
   }
 
   return classItem;
@@ -328,21 +354,27 @@ export const createClass = async (
 
   validateClassDates(input.startAt, input.endAt);
 
-  const course = await prisma.course.findUnique({
-    where: {
-      id: input.courseId,
-    },
-    select: {
-      id: true,
-    },
-  });
+  const course = await prisma.course
+    .findUnique({
+      where: {
+        id: input.courseId,
+      },
+      select: {
+        id: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
-  try {
-    return await prisma.class.create({
+  return prisma.class
+    .create({
       data: {
         courseId: input.courseId,
         name: input.name,
@@ -353,15 +385,17 @@ export const createClass = async (
         status: ClassStatus.ACTIVE,
       },
       select: classSelect,
-    });
-  } catch (error) {
-    return handlePrismaError(error, {
-      uniqueFieldMessages: {
-        code: "Mã lớp học đã tồn tại.",
-      },
-      uniqueConflictMessage: "Thông tin lớp học đã tồn tại.",
-    });
-  }
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueFieldMessages: {
+          code: "Mã lớp học đã được sử dụng.",
+        },
+        uniqueConflictMessage: "Thông tin lớp học bị trùng lặp.",
+        foreignKeyMessage:
+          "Không thể tạo lớp học do khóa học liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -377,19 +411,25 @@ export const updateClass = async (
 
   const accessWhere = getClassAccessWhere(ability, AccessAction.UPDATE);
 
-  const existingClass = await prisma.class.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
-      startAt: true,
-      endAt: true,
-    },
-  });
+  const existingClass = await prisma.class
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
+        startAt: true,
+        endAt: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy lớp học.",
+      }),
+    );
 
   if (!existingClass) {
-    throw AppError.notFound("Class not found");
+    throw AppError.notFound("Không tìm thấy lớp học.");
   }
 
   const startAt =
@@ -412,7 +452,7 @@ export const updateClass = async (
     });
 
     if (result.count !== 1) {
-      throw AppError.notFound("Class not found");
+      throw AppError.notFound("Không tìm thấy lớp học.");
     }
 
     const updatedClass = await prisma.class.findFirst({
@@ -423,7 +463,7 @@ export const updateClass = async (
     });
 
     if (!updatedClass) {
-      throw AppError.notFound("Class not found");
+      throw AppError.notFound("Không tìm thấy lớp học.");
     }
 
     return updatedClass;
@@ -434,9 +474,12 @@ export const updateClass = async (
 
     return handlePrismaError(error, {
       uniqueFieldMessages: {
-        code: "Mã lớp học đã tồn tại.",
+        code: "Mã lớp học đã được sử dụng.",
       },
-      uniqueConflictMessage: "Thông tin lớp học đã tồn tại.",
+      uniqueConflictMessage: "Thông tin lớp học bị trùng lặp.",
+      foreignKeyMessage:
+        "Không thể cập nhật lớp học do dữ liệu liên quan không hợp lệ.",
+      notFoundMessage: "Không tìm thấy lớp học để cập nhật.",
     });
   }
 };
@@ -453,44 +496,55 @@ export const deleteClass = async (
 
   const accessWhere = getClassAccessWhere(ability, AccessAction.DELETE);
 
-  const classItem = await prisma.class.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
+  const classItem = await prisma.class
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
 
-      _count: {
-        select: {
-          enrollments: true,
-          assignments: true,
-          exams: true,
+        _count: {
+          select: {
+            enrollments: true,
+            assignments: true,
+            exams: true,
+          },
         },
       },
-    },
-  });
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy lớp học.",
+      }),
+    );
 
   if (!classItem) {
-    throw AppError.notFound("Class not found");
+    throw AppError.notFound("Không tìm thấy lớp học.");
   }
 
   if (classItem._count.enrollments > 0) {
-    throw AppError.conflict(
-      "Cannot delete a class that has student enrollments",
-    );
+    throw AppError.conflict("Không thể xóa lớp học đã có học sinh đăng ký.");
   }
 
   if (classItem._count.assignments > 0 || classItem._count.exams > 0) {
     throw AppError.conflict(
-      "Please delete all assignments and exams before deleting this class",
+      "Vui lòng xóa tất cả bài tập và bài kiểm tra trước khi xóa lớp học.",
     );
   }
 
-  await prisma.class.deleteMany({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-  });
+  await prisma.class
+    .deleteMany({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Không thể xóa lớp học do vẫn còn dữ liệu liên quan.",
+      }),
+    );
 };
 
 /*
@@ -503,26 +557,32 @@ export const getClassTeachers = async (
 ) => {
   await getAccessibleClass(ability, classId, AccessAction.READ);
 
-  return prisma.classTeacher.findMany({
-    where: {
-      classId,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-    select: {
-      createdAt: true,
+  return prisma.classTeacher
+    .findMany({
+      where: {
+        classId,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      select: {
+        createdAt: true,
 
-      teacher: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          status: true,
+        teacher: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            status: true,
+          },
         },
       },
-    },
-  });
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu giáo viên của lớp học không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -538,23 +598,29 @@ export const assignTeacher = async (
 
   await getAccessibleClass(ability, classId, AccessAction.UPDATE);
 
-  const teacher = await prisma.user.findFirst({
-    where: {
-      id: teacherId,
-      role: UserRole.TEACHER,
-      status: UserStatus.ACTIVE,
-    },
-    select: {
-      id: true,
-    },
-  });
+  const teacher = await prisma.user
+    .findFirst({
+      where: {
+        id: teacherId,
+        role: UserRole.TEACHER,
+        status: UserStatus.ACTIVE,
+      },
+      select: {
+        id: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy giáo viên đang hoạt động.",
+      }),
+    );
 
   if (!teacher) {
-    throw AppError.notFound("Active teacher not found");
+    throw AppError.notFound("Không tìm thấy giáo viên đang hoạt động.");
   }
 
-  try {
-    return await prisma.classTeacher.create({
+  return prisma.classTeacher
+    .create({
       data: {
         classId,
         teacherId,
@@ -572,12 +638,14 @@ export const assignTeacher = async (
           },
         },
       },
-    });
-  } catch (error) {
-    return handlePrismaError(error, {
-      uniqueConflictMessage: "Giáo viên đã được phân công vào lớp này.",
-    });
-  }
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueConflictMessage: "Giáo viên đã được phân công vào lớp này.",
+        foreignKeyMessage:
+          "Không thể phân công giáo viên do dữ liệu liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -593,15 +661,21 @@ export const removeTeacher = async (
 
   await getAccessibleClass(ability, classId, AccessAction.UPDATE);
 
-  const result = await prisma.classTeacher.deleteMany({
-    where: {
-      classId,
-      teacherId,
-    },
-  });
+  const result = await prisma.classTeacher
+    .deleteMany({
+      where: {
+        classId,
+        teacherId,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu phân công giáo viên không hợp lệ.",
+      }),
+    );
 
   if (result.count === 0) {
-    throw AppError.notFound("Teacher assignment not found");
+    throw AppError.notFound("Không tìm thấy phân công giáo viên.");
   }
 };
 
@@ -617,20 +691,27 @@ export const getClassStudents = async (
 
   const enrollmentAccessWhere = getEnrollmentAccessWhere(ability);
 
-  const students = await prisma.enrollment.findMany({
-    where: {
-      AND: [
-        {
-          classId,
-        },
-        enrollmentAccessWhere,
-      ],
-    },
-    orderBy: {
-      joinedAt: "desc",
-    },
-    select: classStudentSelect,
-  });
+  const students = await prisma.enrollment
+    .findMany({
+      where: {
+        AND: [
+          {
+            classId,
+          },
+          enrollmentAccessWhere,
+        ],
+      },
+      orderBy: {
+        joinedAt: "desc",
+      },
+      select: classStudentSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Dữ liệu đăng ký hoặc học sinh trong lớp không hợp lệ.",
+      }),
+    );
 
   return { students };
 };
@@ -652,69 +733,97 @@ export const enrollStudent = async (
     AccessAction.UPDATE,
   );
 
-  const student = await prisma.user.findFirst({
-    where: {
-      id: studentId,
-      role: UserRole.STUDENT,
-      status: UserStatus.ACTIVE,
-    },
-    select: {
-      id: true,
-    },
-  });
+  const student = await prisma.user
+    .findFirst({
+      where: {
+        id: studentId,
+        role: UserRole.STUDENT,
+        status: UserStatus.ACTIVE,
+      },
+      select: {
+        id: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy học sinh đang hoạt động.",
+      }),
+    );
 
   if (!student) {
-    throw AppError.notFound("Active student not found");
+    throw AppError.notFound("Không tìm thấy học sinh đang hoạt động.");
   }
 
   if (classItem.status !== ClassStatus.ACTIVE) {
-    throw AppError.conflict("Cannot enroll students in an inactive class");
+    throw AppError.conflict(
+      "Không thể đăng ký học sinh vào lớp chưa hoạt động.",
+    );
   }
 
-  const existingEnrollment = await prisma.enrollment.findUnique({
-    where: {
-      classId_studentId: {
-        classId,
-        studentId,
+  const existingEnrollment = await prisma.enrollment
+    .findUnique({
+      where: {
+        classId_studentId: {
+          classId,
+          studentId,
+        },
       },
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  });
+      select: {
+        id: true,
+        status: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu đăng ký học không hợp lệ.",
+      }),
+    );
 
   if (existingEnrollment) {
-    throw AppError.conflict("Student is already enrolled in this class");
+    throw AppError.conflict("Học sinh đã được đăng ký vào lớp này.");
   }
 
   if (classItem.maxStudents !== null) {
-    const activeStudents = await prisma.enrollment.count({
-      where: {
-        classId,
-        status: EnrollmentStatus.ACTIVE,
-      },
-    });
+    const activeStudents = await prisma.enrollment
+      .count({
+        where: {
+          classId,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      })
+      .catch((error: unknown) =>
+        handlePrismaError(error, {
+          foreignKeyMessage: "Dữ liệu đăng ký học trong lớp không hợp lệ.",
+        }),
+      );
 
     if (activeStudents >= classItem.maxStudents) {
-      throw AppError.conflict("Class has reached its maximum capacity");
+      throw AppError.conflict("Lớp học đã đạt sĩ số tối đa.");
     }
   }
 
-  return prisma.enrollment.create({
-    data: {
-      classId,
-      studentId,
-      status: EnrollmentStatus.ACTIVE,
-    },
-    select: {
-      id: true,
-      classId: true,
-      studentId: true,
-      status: true,
-      joinedAt: true,
-    },
-  });
+  return prisma.enrollment
+    .create({
+      data: {
+        classId,
+        studentId,
+        status: EnrollmentStatus.ACTIVE,
+      },
+      select: {
+        id: true,
+        classId: true,
+        studentId: true,
+        status: true,
+        joinedAt: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueConflictMessage: "Học sinh đã được đăng ký vào lớp này.",
+        foreignKeyMessage:
+          "Không thể đăng ký học sinh do dữ liệu liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -735,21 +844,27 @@ export const updateEnrollment = async (
     AccessAction.UPDATE,
   );
 
-  const enrollment = await prisma.enrollment.findUnique({
-    where: {
-      classId_studentId: {
-        classId,
-        studentId,
+  const enrollment = await prisma.enrollment
+    .findUnique({
+      where: {
+        classId_studentId: {
+          classId,
+          studentId,
+        },
       },
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  });
+      select: {
+        id: true,
+        status: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy đăng ký học.",
+      }),
+    );
 
   if (!enrollment) {
-    throw AppError.notFound("Enrollment not found");
+    throw AppError.notFound("Không tìm thấy đăng ký học.");
   }
 
   if (
@@ -758,43 +873,57 @@ export const updateEnrollment = async (
   ) {
     if (classItem.status !== ClassStatus.ACTIVE) {
       throw AppError.conflict(
-        "Cannot activate enrollment in an inactive class",
+        "Không thể kích hoạt đăng ký học trong lớp chưa hoạt động.",
       );
     }
 
     if (classItem.maxStudents !== null) {
-      const activeStudents = await prisma.enrollment.count({
-        where: {
-          classId,
-          status: EnrollmentStatus.ACTIVE,
-        },
-      });
+      const activeStudents = await prisma.enrollment
+        .count({
+          where: {
+            classId,
+            status: EnrollmentStatus.ACTIVE,
+          },
+        })
+        .catch((error: unknown) =>
+          handlePrismaError(error, {
+            foreignKeyMessage: "Dữ liệu đăng ký học trong lớp không hợp lệ.",
+          }),
+        );
 
       if (activeStudents >= classItem.maxStudents) {
-        throw AppError.conflict("Class has reached its maximum capacity");
+        throw AppError.conflict("Lớp học đã đạt sĩ số tối đa.");
       }
     }
   }
 
-  return prisma.enrollment.update({
-    where: {
-      classId_studentId: {
-        classId,
-        studentId,
+  return prisma.enrollment
+    .update({
+      where: {
+        classId_studentId: {
+          classId,
+          studentId,
+        },
       },
-    },
-    data: {
-      status,
-    },
-    select: {
-      id: true,
-      classId: true,
-      studentId: true,
-      status: true,
-      joinedAt: true,
-      updatedAt: true,
-    },
-  });
+      data: {
+        status,
+      },
+      select: {
+        id: true,
+        classId: true,
+        studentId: true,
+        status: true,
+        joinedAt: true,
+        updatedAt: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Không thể cập nhật đăng ký học do dữ liệu liên quan không hợp lệ.",
+        notFoundMessage: "Không tìm thấy đăng ký học để cập nhật.",
+      }),
+    );
 };
 
 /*
@@ -810,14 +939,20 @@ export const removeStudent = async (
 
   await getAccessibleClass(ability, classId, AccessAction.UPDATE);
 
-  const result = await prisma.enrollment.deleteMany({
-    where: {
-      classId,
-      studentId,
-    },
-  });
+  const result = await prisma.enrollment
+    .deleteMany({
+      where: {
+        classId,
+        studentId,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu đăng ký học không hợp lệ.",
+      }),
+    );
 
   if (result.count === 0) {
-    throw AppError.notFound("Enrollment not found");
+    throw AppError.notFound("Không tìm thấy đăng ký học.");
   }
 };

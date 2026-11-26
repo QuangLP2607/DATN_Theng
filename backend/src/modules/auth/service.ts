@@ -1,11 +1,19 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import bcrypt from "bcrypt";
 
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../core/error";
+import { handlePrismaError } from "../../core/prisma-error";
 
 import { generateTokens } from "../../services/jwt";
 import { sendActivationEmail } from "../../services/email";
+
+import {
+  generateActivationToken,
+  verifyActivationToken,
+  hashActivationToken,
+  getActivationTokenExpiry,
+} from "./activation-token";
 
 import type { SignUpDto } from "./dto/signUp";
 import type { SignInDto } from "./dto/signIn";
@@ -13,75 +21,74 @@ import type { ActivateAccountDto } from "./dto/activateAccount";
 import type { ResendActivationDto } from "./dto/resendActivation";
 
 const SALT_ROUNDS = 12;
-const ACTIVATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-
-/*
- * -------------------- ACTIVATION TOKEN --------------------
- */
-
-const generateActivationToken = () => {
-  const token = randomBytes(32).toString("hex");
-
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-
-  return {
-    token,
-    tokenHash,
-  };
-};
-
-const hashActivationToken = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
 
 /*
  * -------------------- SIGN UP --------------------
- *
- * Only ADMIN can register accounts.
- * New accounts must activate their email before signing in.
  */
 
 export const signUp = async (data: SignUpDto) => {
-  const { token, tokenHash } = generateActivationToken();
+  const temporaryPassword = await bcrypt.hash(randomUUID(), SALT_ROUNDS);
 
-  const temporaryPassword = randomBytes(32).toString("hex");
+  const user = await prisma.user
+    .create({
+      data: {
+        email: data.email,
+        name: data.name,
+        role: data.role,
+        status: "INACTIVE",
+        passwordHash: temporaryPassword,
+        emailVerifiedAt: null,
+        activationTokenHash: null,
+        activationTokenExpiresAt: null,
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        status: true,
+        createdAt: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueFieldMessages: {
+          email: "Email đã được sử dụng.",
+        },
+        uniqueConflictMessage: "Email đã được sử dụng.",
+      }),
+    );
 
-  const passwordHash = await bcrypt.hash(temporaryPassword, SALT_ROUNDS);
-
-  const user = await prisma.user.create({
-    data: {
-      email: data.email,
-      name: data.name,
-      role: data.role,
-      status: "INACTIVE",
-      passwordHash,
-      emailVerifiedAt: null,
-      activationTokenHash: tokenHash,
-      activationTokenExpiresAt: new Date(Date.now() + ACTIVATION_TOKEN_TTL_MS),
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      status: true,
-      createdAt: true,
-    },
-  });
+  const token = generateActivationToken(user.id);
+  const tokenHash = hashActivationToken(token);
+  const expiresAt = getActivationTokenExpiry();
 
   try {
+    await prisma.user.update({
+      where: {
+        id: user.id,
+      },
+      data: {
+        activationTokenHash: tokenHash,
+        activationTokenExpiresAt: expiresAt,
+      },
+    });
+
     await sendActivationEmail({
       email: user.email,
       name: user.name,
       token,
     });
   } catch (error) {
-    // Remove the newly created account if email delivery fails.
-    await prisma.user.deleteMany({
-      where: {
-        id: user.id,
-        activationTokenHash: tokenHash,
-      },
-    });
+    await prisma.user
+      .deleteMany({
+        where: {
+          id: user.id,
+          status: "INACTIVE",
+          emailVerifiedAt: null,
+        },
+      })
+      .catch(() => {});
 
     throw error;
   }
@@ -94,32 +101,23 @@ export const signUp = async (data: SignUpDto) => {
  */
 
 export const activateAccount = async (data: ActivateAccountDto) => {
+  // Verify JWT signature, token type and expiration.
+  const decoded = verifyActivationToken(data.token);
+
+  if (!decoded) {
+    throw AppError.unauthorized(
+      "Liên kết kích hoạt không hợp lệ hoặc đã hết hạn.",
+    );
+  }
+
   const tokenHash = hashActivationToken(data.token);
   const now = new Date();
-
-  const user = await prisma.user.findFirst({
-    where: {
-      activationTokenHash: tokenHash,
-      activationTokenExpiresAt: {
-        gt: now,
-      },
-      emailVerifiedAt: null,
-      status: "INACTIVE",
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  if (!user) {
-    throw AppError.unauthorized("Activation link is invalid or expired");
-  }
 
   const passwordHash = await bcrypt.hash(data.password, SALT_ROUNDS);
 
   const result = await prisma.user.updateMany({
     where: {
-      id: user.id,
+      id: decoded.id,
       activationTokenHash: tokenHash,
       activationTokenExpiresAt: {
         gt: now,
@@ -137,11 +135,13 @@ export const activateAccount = async (data: ActivateAccountDto) => {
   });
 
   if (result.count !== 1) {
-    throw AppError.unauthorized("Activation link is invalid or expired");
+    throw AppError.unauthorized(
+      "Liên kết kích hoạt không hợp lệ hoặc đã hết hạn.",
+    );
   }
 
   return {
-    message: "Account activated successfully",
+    message: "Kích hoạt tài khoản thành công.",
   };
 };
 
@@ -152,7 +152,7 @@ export const activateAccount = async (data: ActivateAccountDto) => {
 export const resendActivation = async (data: ResendActivationDto) => {
   const genericResponse = {
     message:
-      "If the account requires activation, an activation email will be sent.",
+      "Nếu tài khoản cần kích hoạt, email kích hoạt sẽ được gửi đến địa chỉ email của bạn.",
   };
 
   const user = await prisma.user.findFirst({
@@ -172,7 +172,9 @@ export const resendActivation = async (data: ResendActivationDto) => {
     return genericResponse;
   }
 
-  const { token, tokenHash } = generateActivationToken();
+  const token = generateActivationToken(user.id);
+  const tokenHash = hashActivationToken(token);
+  const expiresAt = getActivationTokenExpiry();
 
   const result = await prisma.user.updateMany({
     where: {
@@ -182,7 +184,7 @@ export const resendActivation = async (data: ResendActivationDto) => {
     },
     data: {
       activationTokenHash: tokenHash,
-      activationTokenExpiresAt: new Date(Date.now() + ACTIVATION_TOKEN_TTL_MS),
+      activationTokenExpiresAt: expiresAt,
     },
   });
 
@@ -197,7 +199,6 @@ export const resendActivation = async (data: ResendActivationDto) => {
       token,
     });
   } catch (error) {
-    // Invalidate the new token if email delivery fails.
     await prisma.user.updateMany({
       where: {
         id: user.id,
@@ -236,9 +237,8 @@ export const signIn = async (data: SignInDto) => {
     },
   });
 
-  // Do not reveal whether an email exists.
   if (!user) {
-    throw AppError.unauthorized("Invalid email or password");
+    throw AppError.unauthorized("Email hoặc mật khẩu không chính xác.");
   }
 
   const isPasswordValid = await bcrypt.compare(
@@ -247,17 +247,23 @@ export const signIn = async (data: SignInDto) => {
   );
 
   if (!isPasswordValid) {
-    throw AppError.unauthorized("Invalid email or password");
+    throw AppError.unauthorized("Email hoặc mật khẩu không chính xác.");
+  }
+
+  if (user.role !== data.role) {
+    throw AppError.unauthorized("Email hoặc mật khẩu không chính xác.");
   }
 
   if (!user.emailVerifiedAt) {
     throw AppError.unauthorized(
-      "Please activate your account using the link sent to your email",
+      "Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email của bạn.",
     );
   }
 
   if (user.status !== "ACTIVE") {
-    throw AppError.unauthorized("Account is inactive");
+    throw AppError.unauthorized(
+      "Tài khoản của bạn hiện không hoạt động. Vui lòng liên hệ quản trị viên.",
+    );
   }
 
   const { accessToken, refreshToken } = generateTokens({

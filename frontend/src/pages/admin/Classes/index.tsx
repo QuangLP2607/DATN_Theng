@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import classNames from "classnames/bind";
 
-import Pagination from "@/components/Pagination";
-import Loading from "@/components/Loading";
-import ErrorState from "@/components/ErrorState";
-import PageBreadcrumb from "@/components/PageBreadcrumb";
-import type { DataTableSort } from "@/components/DataTable";
+import useApiQuery from "@/hooks/useApiQuery";
+import useListParams from "@/hooks/useListParams";
 
-import courseApi, { type CourseListItem } from "@/services/course";
+import Pagination from "@/components/navigation/Pagination";
+import DataState from "@/components/data-display/DataState";
+import PageBreadcrumb from "@/components/navigation/PageBreadcrumb";
+import type { DataTableSort } from "@/components/data-display/DataTable";
+
+import courseApi from "@/services/course";
 import classApi, {
   type ClassListItem,
   type ClassSortBy,
@@ -15,8 +18,6 @@ import classApi, {
 
 import type { ClassStatus } from "@/interfaces/class";
 import type { SortOrder } from "@/interfaces/common";
-
-import useDebouncedSearch from "@/hooks/useDebouncedSearch";
 
 import Toolbar, {
   type ClassSortOption,
@@ -76,318 +77,247 @@ const TABLE_SORT_CONFIG: Record<
   },
 };
 
-interface ClassListResult {
-  classes: ClassListItem[];
-  pagination: {
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  };
-}
+type ClassFilters = {
+  courseId: string;
+  status: ClassStatusFilter;
+  sortOption: ClassSortOption;
+};
 
 export default function Classes() {
-  const [classes, setClasses] = useState<ClassListItem[]>([]);
-  const [result, setResult] = useState<ClassListResult | null>(null);
-  const [courses, setCourses] = useState<CourseListItem[]>([]);
+  const queryClient = useQueryClient();
 
-  const [loading, setLoading] = useState(true);
-  const [courseLoading, setCourseLoading] = useState(true);
-  const [error, setError] = useState("");
+  // ==================== LIST STATE ====================
+
+  const list = useListParams<ClassFilters>({
+    pageSize: PAGE_SIZE,
+    debounceMs: 400,
+    initialFilters: {
+      courseId: "",
+      status: "ALL",
+      sortOption: INITIAL_SORT,
+    },
+  });
+
+  // ==================== UI STATE ====================
 
   const [showModal, setShowModal] = useState(false);
   const [selectedClass, setSelectedClass] = useState<ClassListItem | null>(
     null,
   );
+  const [deleteError, setDeleteError] = useState("");
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<ClassSortOption>(INITIAL_SORT);
-  const [tableSort, setTableSort] = useState<DataTableSort | null>(null);
-  const [courseId, setCourseId] = useState("");
-  const [status, setStatus] = useState<ClassStatusFilter>("ALL");
+  // ==================== FETCH CLASSES ====================
 
-  const requestIdRef = useRef(0);
+  const sortConfig = list.sort
+    ? TABLE_SORT_CONFIG[list.sort.key]
+    : SORT_CONFIG[list.filters.sortOption];
 
-  const fetchClasses = useCallback(
-    async (
-      page: number,
-      keyword: string,
-      sortOption: ClassSortOption,
-      selectedCourseId: string,
-      statusFilter: ClassStatusFilter,
-      tableSortOption?: DataTableSort | null,
-    ) => {
-      const requestId = ++requestIdRef.current;
+  const queryParams = {
+    page: list.page,
+    limit: list.pageSize,
+    search: list.debouncedSearch.trim(),
+    courseId: list.filters.courseId,
+    status: list.filters.status,
+    sort: list.filters.sortOption,
+    tableSort: list.sort,
+  };
 
-      setLoading(true);
-      setError("");
-
-      try {
-        const tableSortConfig = tableSortOption
-          ? TABLE_SORT_CONFIG[tableSortOption.key]
-          : undefined;
-
-        const { sortBy, order } = tableSortConfig ?? SORT_CONFIG[sortOption];
-
-        const response = await classApi.getClasses({
-          page,
-          limit: PAGE_SIZE,
-          search: keyword.trim() || undefined,
-          sortBy,
-          order,
-          courseId: selectedCourseId || undefined,
-          status:
-            statusFilter === "ALL" ? undefined : (statusFilter as ClassStatus),
-        });
-
-        if (requestId !== requestIdRef.current) return;
-
-        setClasses(response.classes);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-      } catch {
-        if (requestId === requestIdRef.current) {
-          setError("Không thể tải danh sách lớp học.");
-        }
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
+  const classesQuery = useApiQuery(
+    ["classes"],
+    queryParams,
+    () =>
+      classApi.getClasses({
+        page: list.page,
+        limit: list.pageSize,
+        search: list.debouncedSearch.trim() || undefined,
+        sortBy: sortConfig.sortBy,
+        order: sortConfig.order,
+        courseId: list.filters.courseId || undefined,
+        status:
+          list.filters.status === "ALL"
+            ? undefined
+            : (list.filters.status as ClassStatus),
+      }),
+    {
+      placeholderData: (previousData) => previousData,
     },
-    [],
   );
 
-  const debouncedSearch = useDebouncedSearch(
-    (
-      keyword: string,
-      sortOption: ClassSortOption,
-      selectedCourseId: string,
-      statusFilter: ClassStatusFilter,
-    ) => {
-      void fetchClasses(
-        1,
-        keyword,
-        sortOption,
-        selectedCourseId,
-        statusFilter,
-        null,
-      );
+  const classes = classesQuery.data?.classes ?? [];
+  const result = classesQuery.data ?? null;
+
+  const loading = classesQuery.isPending;
+  const error = classesQuery.isError
+    ? "Không thể tải danh sách lớp học."
+    : deleteError;
+
+  // ==================== FETCH COURSES ====================
+
+  const coursesQuery = useApiQuery(
+    ["courses"],
+    {
+      page: 1,
+      limit: 100,
+      sortBy: "title",
+      order: "asc",
     },
-    400,
+    () =>
+      courseApi.getCourses({
+        page: 1,
+        limit: 100,
+        sortBy: "title",
+        order: "asc",
+      }),
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    const requestId = ++requestIdRef.current;
+  const courses = coursesQuery.data?.courses ?? [];
+  const courseLoading = coursesQuery.isPending;
 
-    const loadClasses = async () => {
-      try {
-        const { sortBy, order } = SORT_CONFIG[INITIAL_SORT];
+  // ==================== INVALIDATE ====================
 
-        const response = await classApi.getClasses({
-          page: 1,
-          limit: PAGE_SIZE,
-          sortBy,
-          order,
-        });
+  const refreshClasses = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["classes"],
+    });
 
-        if (cancelled || requestId !== requestIdRef.current) return;
-
-        setClasses(response.classes);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-        setError("");
-      } catch {
-        if (!cancelled && requestId === requestIdRef.current) {
-          setError("Không thể tải danh sách lớp học.");
-        }
-      } finally {
-        if (!cancelled && requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void loadClasses();
-
-    return () => {
-      cancelled = true;
-      requestIdRef.current += 1;
-      debouncedSearch.cancel();
-    };
-  }, [debouncedSearch]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadCourses = async () => {
-      try {
-        const response = await courseApi.getCourses({
-          page: 1,
-          limit: 100,
-          sortBy: "title",
-          order: "asc",
-        });
-
-        if (!cancelled) {
-          setCourses(response.courses);
-        }
-      } catch {
-        if (!cancelled) {
-          setCourses([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setCourseLoading(false);
-        }
-      }
-    };
-
-    void loadCourses();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleSearchChange = (value: string) => {
-    setSearch(value);
-    setCurrentPage(1);
-    setTableSort(null);
-
-    debouncedSearch.cancel();
-    debouncedSearch(value, sort, courseId, status);
-  };
-
-  const handleSortChange = (value: ClassSortOption) => {
-    debouncedSearch.cancel();
-
-    setSort(value);
-    setTableSort(null);
-    setCurrentPage(1);
-
-    void fetchClasses(1, search, value, courseId, status, null);
-  };
-
-  const handleTableSortChange = (value: DataTableSort | null) => {
-    debouncedSearch.cancel();
-
-    setTableSort(value);
-    setCurrentPage(1);
-
-    void fetchClasses(1, search, sort, courseId, status, value);
-  };
-
-  const handleCourseChange = (value: string) => {
-    debouncedSearch.cancel();
-
-    setCourseId(value);
-    setTableSort(null);
-    setCurrentPage(1);
-
-    void fetchClasses(1, search, sort, value, status, null);
-  };
-
-  const handleStatusChange = (value: ClassStatusFilter) => {
-    debouncedSearch.cancel();
-
-    setStatus(value);
-    setTableSort(null);
-    setCurrentPage(1);
-
-    void fetchClasses(1, search, sort, courseId, value, null);
-  };
-
-  const handleClearFilters = () => {
-    debouncedSearch.cancel();
-
-    setCourseId("");
-    setStatus("ALL");
-    setTableSort(null);
-    setCurrentPage(1);
-
-    void fetchClasses(1, search, sort, "", "ALL", null);
-  };
-
-  const handlePageChange = useCallback(
-    (page: number) => {
-      const totalPages = result?.pagination.totalPages ?? 1;
-
-      if (page < 1 || page > totalPages || page === currentPage) {
-        return;
-      }
-
-      debouncedSearch.cancel();
-      setCurrentPage(page);
-
-      void fetchClasses(page, search, sort, courseId, status, tableSort);
-    },
-    [
-      result?.pagination.totalPages,
-      currentPage,
-      debouncedSearch,
-      fetchClasses,
-      search,
-      sort,
-      courseId,
-      status,
-      tableSort,
-    ],
-  );
+  // ==================== RETRY ====================
 
   const handleRetry = () => {
-    void fetchClasses(currentPage, search, sort, courseId, status, tableSort);
+    void classesQuery.refetch();
   };
+
+  // ==================== SEARCH ====================
+
+  const handleSearchChange = (value: string) => {
+    list.setSearch(value);
+    list.setSort(null);
+  };
+
+  // ==================== TOOLBAR SORT ====================
+
+  const handleSortChange = (value: ClassSortOption) => {
+    list.updateFilter("sortOption", value);
+    list.setSort(null);
+  };
+
+  // ==================== TABLE SORT ====================
+
+  const handleTableSortChange = (value: DataTableSort | null) => {
+    list.setSort(value);
+  };
+
+  // ==================== COURSE FILTER ====================
+
+  const handleCourseChange = (value: string) => {
+    list.updateFilter("courseId", value);
+    list.setSort(null);
+  };
+
+  // ==================== STATUS FILTER ====================
+
+  const handleStatusChange = (value: ClassStatusFilter) => {
+    list.updateFilter("status", value);
+    list.setSort(null);
+  };
+
+  // ==================== CLEAR FILTERS ====================
+
+  const handleClearFilters = () => {
+    list.setFilters({
+      courseId: "",
+      status: "ALL",
+      sortOption: list.filters.sortOption,
+    });
+    list.setSort(null);
+  };
+
+  // ==================== PAGINATION ====================
+
+  const handlePageChange = (page: number) => {
+    const totalPages = result?.pagination.totalPages ?? 1;
+
+    if (page < 1 || page > totalPages || page === list.page) {
+      return;
+    }
+
+    list.setPage(page);
+  };
+
+  // ==================== PAGE SIZE ====================
+
+  const handlePageSizeChange = (nextPageSize: number) => {
+    list.setPageSize(nextPageSize);
+  };
+
+  // ==================== ADD CLASS ====================
 
   const handleOpenCreateModal = () => {
     setSelectedClass(null);
     setShowModal(true);
   };
 
-  const handleEdit = (item: ClassListItem) => {
+  const handleAddSuccess = () => {
+    void refreshClasses();
+  };
+
+  // ==================== EDIT CLASS ====================
+
+  const handleEditClass = (item: ClassListItem) => {
     setSelectedClass(item);
     setShowModal(true);
   };
+
+  // const handleEditSuccess = () => {
+  //   void refreshClasses();
+  // };
+
+  // ==================== CLOSE MODAL ====================
 
   const handleCloseModal = () => {
     setShowModal(false);
     setSelectedClass(null);
   };
 
-  const handleSuccess = () => {
-    void fetchClasses(currentPage, search, sort, courseId, status, tableSort);
-  };
+  // ==================== DELETE CLASS ====================
 
-  const handleDelete = async (item: ClassListItem) => {
+  const handleDeleteClass = async (item: ClassListItem) => {
     const confirmed = window.confirm(
       `Bạn có chắc chắn muốn xóa lớp "${item.name}" không?`,
     );
 
     if (!confirmed) return;
 
+    setDeleteError("");
+
     try {
       await classApi.deleteClass(item.id);
 
       const nextPage =
-        classes.length === 1 && currentPage > 1 ? currentPage - 1 : currentPage;
+        classes.length === 1 && list.page > 1 ? list.page - 1 : list.page;
 
-      void fetchClasses(nextPage, search, sort, courseId, status, tableSort);
+      if (nextPage !== list.page) {
+        list.setPage(nextPage);
+      } else {
+        void refreshClasses();
+      }
     } catch {
-      setError("Không thể xóa lớp học. Vui lòng thử lại.");
+      setDeleteError("Không thể xóa lớp học. Vui lòng thử lại.");
     }
   };
 
+  // ==================== RENDER ====================
+
   return (
     <main className={cx("wrapper")}>
+      {/* BREADCRUMB */}
       <PageBreadcrumb items={[{ label: "Quản lý" }, { label: "Lớp học" }]} />
 
+      {/* TOOLBAR */}
       <Toolbar
-        search={search}
-        sort={sort}
-        courseId={courseId}
-        status={status}
+        search={list.search}
+        sort={list.filters.sortOption}
+        courseId={list.filters.courseId}
+        status={list.filters.status}
         courses={courses}
         courseLoading={courseLoading}
         onSearchChange={handleSearchChange}
@@ -398,44 +328,47 @@ export default function Classes() {
         onAddClass={handleOpenCreateModal}
       />
 
+      {/* CLASS LIST */}
       <section className={cx("list-container")}>
-        {loading && !result ? (
-          <Loading />
-        ) : (
+        <DataState
+          loading={loading}
+          hasData={Boolean(result)}
+          error={error || null}
+          onRetry={handleRetry}
+        >
           <ClassTable
             classes={classes}
-            loading={loading}
-            sort={tableSort}
+            loading={classesQuery.isFetching && !classesQuery.isPending}
+            sort={list.sort}
             onSortChange={handleTableSortChange}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
+            onEdit={handleEditClass}
+            onDelete={handleDeleteClass}
           />
-        )}
-
-        {error && (
-          <ErrorState message={error} onRetry={handleRetry} loading={loading} />
-        )}
+        </DataState>
       </section>
 
+      {/* PAGINATION */}
       {result && result.pagination.total > 0 && (
         <Pagination
-          currentPage={currentPage}
+          currentPage={list.page}
           totalPages={result.pagination.totalPages}
           totalItems={result.pagination.total}
-          pageSize={result.pagination.limit}
+          pageSize={list.pageSize}
           itemLabel="lớp học"
           ariaLabel="Phân trang lớp học"
           onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
         />
       )}
 
+      {/* ADD / EDIT CLASS MODAL */}
       {showModal && (
         <ClassModal
           key={selectedClass?.id ?? "create"}
           classItem={selectedClass}
           courses={courses}
           onClose={handleCloseModal}
-          onSuccess={handleSuccess}
+          onSuccess={handleAddSuccess}
         />
       )}
     </main>

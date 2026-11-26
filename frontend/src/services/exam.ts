@@ -70,37 +70,19 @@ const examApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.exams) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách đề thi không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async createExam(payload: CreateExamPayload): Promise<Exam> {
     const response = await apiClient.post<ApiResponse<Exam>>("/exams", payload);
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể tạo đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async getExamById(id: string): Promise<Exam> {
     const response = await apiClient.get<ApiResponse<Exam>>(`/exams/${id}`);
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không tìm thấy đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async updateExam(id: string, payload: UpdateExamPayload): Promise<Exam> {
@@ -109,13 +91,7 @@ const examApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async deleteExam(id: string): Promise<void> {
@@ -131,13 +107,7 @@ const examApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data)) {
-      throw new Error("Không thể thêm câu hỏi vào đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async updateExamQuestion(
@@ -150,13 +120,7 @@ const examApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật câu hỏi trong đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async removeExamQuestion(examId: string, questionId: string): Promise<void> {
@@ -170,13 +134,7 @@ const examApi = {
       `/exams/${id}/publish`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể xuất bản đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async closeExam(id: string): Promise<Exam> {
@@ -184,13 +142,7 @@ const examApi = {
       `/exams/${id}/close`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể đóng đề thi.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 };
 

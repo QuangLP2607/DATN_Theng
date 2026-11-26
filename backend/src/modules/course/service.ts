@@ -181,19 +181,26 @@ export const getCourses = async (
     [sortBy]: order,
   };
 
-  const [courses, total] = await prisma.$transaction([
-    prisma.course.findMany({
-      where,
-      select: courseListSelect,
-      orderBy: [orderBy, { id: "asc" }],
-      skip,
-      take: limit,
-    }),
+  const [courses, total] = await prisma
+    .$transaction([
+      prisma.course.findMany({
+        where,
+        select: courseListSelect,
+        orderBy: [orderBy, { id: "asc" }],
+        skip,
+        take: limit,
+      }),
 
-    prisma.course.count({
-      where,
-    }),
-  ]);
+      prisma.course.count({
+        where,
+      }),
+    ])
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage: "Dữ liệu liên quan đến khóa học không hợp lệ.",
+        notFoundMessage: "Không tìm thấy dữ liệu khóa học.",
+      }),
+    );
 
   const pagination: Pagination = {
     total,
@@ -218,15 +225,21 @@ export const getCourseById = async (
 ): Promise<CourseDetailResponse> => {
   const accessWhere = getCourseAccessWhere(ability, AccessAction.READ);
 
-  const course = await prisma.course.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: courseDetailSelect,
-  });
+  const course = await prisma.course
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: courseDetailSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
   return course;
@@ -240,17 +253,23 @@ const validateSubjectGrade = async (
   ability: AppAbility,
   subjectGradeId: string,
 ): Promise<void> => {
-  const subjectGrade = await prisma.subjectGrade.findFirst({
-    where: {
-      AND: [{ id: subjectGradeId }, getSubjectGradeAccessWhere(ability)],
-    },
-    select: {
-      id: true,
-    },
-  });
+  const subjectGrade = await prisma.subjectGrade
+    .findFirst({
+      where: {
+        AND: [{ id: subjectGradeId }, getSubjectGradeAccessWhere(ability)],
+      },
+      select: {
+        id: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khối lớp.",
+      }),
+    );
 
   if (!subjectGrade) {
-    throw AppError.notFound("Subject grade not found");
+    throw AppError.notFound("Không tìm thấy khối lớp.");
   }
 };
 
@@ -264,28 +283,30 @@ export const createCourse = async (
   input: CreateCourseDto,
 ): Promise<CourseResponse> => {
   if (!ability.can(AccessAction.CREATE, "Course")) {
-    throw AppError.forbidden("You do not have permission to create courses");
+    throw AppError.forbidden("Bạn không có quyền tạo khóa học.");
   }
 
   await validateSubjectGrade(ability, input.subjectGradeId);
 
-  try {
-    return await prisma.course.create({
+  return prisma.course
+    .create({
       data: {
         ...input,
         createdById: userId,
         status: CourseStatus.DRAFT,
       },
       select: courseSelect,
-    });
-  } catch (error) {
-    return handlePrismaError(error, {
-      uniqueFieldMessages: {
-        code: "Mã khóa học đã tồn tại.",
-      },
-      uniqueConflictMessage: "Thông tin khóa học đã tồn tại.",
-    });
-  }
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        uniqueFieldMessages: {
+          code: "Mã khóa học đã được sử dụng.",
+        },
+        uniqueConflictMessage: "Thông tin khóa học bị trùng lặp.",
+        foreignKeyMessage:
+          "Không thể tạo khóa học do dữ liệu liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -299,22 +320,30 @@ export const updateCourse = async (
 ): Promise<CourseResponse> => {
   const accessWhere = getCourseAccessWhere(ability, AccessAction.UPDATE);
 
-  const course = await prisma.course.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  });
+  const course = await prisma.course
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
+        status: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
   if (course.status === CourseStatus.PUBLISHED) {
-    throw AppError.conflict("Please unpublish the course before updating it");
+    throw AppError.conflict(
+      "Vui lòng gỡ xuất bản khóa học trước khi chỉnh sửa.",
+    );
   }
 
   if (input.subjectGradeId) {
@@ -330,7 +359,7 @@ export const updateCourse = async (
     });
 
     if (result.count !== 1) {
-      throw AppError.notFound("Course not found");
+      throw AppError.notFound("Không tìm thấy khóa học.");
     }
 
     const updatedCourse = await prisma.course.findFirst({
@@ -341,20 +370,23 @@ export const updateCourse = async (
     });
 
     if (!updatedCourse) {
-      throw AppError.notFound("Course not found");
+      throw AppError.notFound("Không tìm thấy khóa học.");
     }
 
     return updatedCourse;
-  } catch (error) {
+  } catch (error: unknown) {
     if (error instanceof AppError) {
       throw error;
     }
 
     return handlePrismaError(error, {
       uniqueFieldMessages: {
-        code: "Mã khóa học đã tồn tại.",
+        code: "Mã khóa học đã được sử dụng.",
       },
-      uniqueConflictMessage: "Thông tin khóa học đã tồn tại.",
+      uniqueConflictMessage: "Thông tin khóa học bị trùng lặp.",
+      foreignKeyMessage:
+        "Không thể cập nhật khóa học do dữ liệu liên quan không hợp lệ.",
+      notFoundMessage: "Không tìm thấy khóa học để cập nhật.",
     });
   }
 };
@@ -369,43 +401,57 @@ export const deleteCourse = async (
 ): Promise<void> => {
   const accessWhere = getCourseAccessWhere(ability, AccessAction.DELETE);
 
-  const course = await prisma.course.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
+  const course = await prisma.course
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
 
-      _count: {
-        select: {
-          chapters: true,
-          classes: true,
+        _count: {
+          select: {
+            chapters: true,
+            classes: true,
+          },
         },
       },
-    },
-  });
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
   if (course._count.classes > 0) {
     throw AppError.conflict(
-      "Cannot delete a course that is assigned to classes",
+      "Không thể xóa khóa học đang được sử dụng trong lớp học.",
     );
   }
 
   if (course._count.chapters > 0) {
     throw AppError.conflict(
-      "Please delete all chapters before deleting this course",
+      "Vui lòng xóa tất cả chương học trước khi xóa khóa học.",
     );
   }
 
-  await prisma.course.deleteMany({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-  });
+  await prisma.course
+    .deleteMany({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        foreignKeyMessage:
+          "Không thể xóa khóa học do vẫn còn dữ liệu liên quan.",
+        notFoundMessage: "Không tìm thấy khóa học để xóa.",
+      }),
+    );
 };
 
 /*
@@ -418,34 +464,48 @@ export const publishCourse = async (
 ): Promise<CourseResponse> => {
   const accessWhere = getCourseAccessWhere(ability, AccessAction.UPDATE);
 
-  const course = await prisma.course.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  });
+  const course = await prisma.course
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
+        status: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
   if (course.status === CourseStatus.PUBLISHED) {
-    throw AppError.conflict("Course is already published");
+    throw AppError.conflict("Khóa học đã được xuất bản.");
   }
 
-  return prisma.course.update({
-    where: {
-      id: course.id,
-    },
-    data: {
-      status: CourseStatus.PUBLISHED,
-      publishedAt: new Date(),
-    },
-    select: courseSelect,
-  });
+  return prisma.course
+    .update({
+      where: {
+        id: course.id,
+      },
+      data: {
+        status: CourseStatus.PUBLISHED,
+        publishedAt: new Date(),
+      },
+      select: courseSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học để xuất bản.",
+        foreignKeyMessage:
+          "Không thể xuất bản khóa học do dữ liệu liên quan không hợp lệ.",
+      }),
+    );
 };
 
 /*
@@ -458,32 +518,46 @@ export const unpublishCourse = async (
 ): Promise<CourseResponse> => {
   const accessWhere = getCourseAccessWhere(ability, AccessAction.UPDATE);
 
-  const course = await prisma.course.findFirst({
-    where: {
-      AND: [{ id }, accessWhere],
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  });
+  const course = await prisma.course
+    .findFirst({
+      where: {
+        AND: [{ id }, accessWhere],
+      },
+      select: {
+        id: true,
+        status: true,
+      },
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học.",
+      }),
+    );
 
   if (!course) {
-    throw AppError.notFound("Course not found");
+    throw AppError.notFound("Không tìm thấy khóa học.");
   }
 
   if (course.status !== CourseStatus.PUBLISHED) {
-    throw AppError.conflict("Course is not published");
+    throw AppError.conflict("Khóa học chưa được xuất bản.");
   }
 
-  return prisma.course.update({
-    where: {
-      id: course.id,
-    },
-    data: {
-      status: CourseStatus.DRAFT,
-      publishedAt: null,
-    },
-    select: courseSelect,
-  });
+  return prisma.course
+    .update({
+      where: {
+        id: course.id,
+      },
+      data: {
+        status: CourseStatus.DRAFT,
+        publishedAt: null,
+      },
+      select: courseSelect,
+    })
+    .catch((error: unknown) =>
+      handlePrismaError(error, {
+        notFoundMessage: "Không tìm thấy khóa học để gỡ xuất bản.",
+        foreignKeyMessage:
+          "Không thể gỡ xuất bản khóa học do dữ liệu liên quan không hợp lệ.",
+      }),
+    );
 };

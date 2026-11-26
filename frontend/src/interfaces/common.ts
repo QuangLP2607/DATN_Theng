@@ -1,17 +1,10 @@
-export interface ApiResponse<T> {
+export interface ApiResponse<T = unknown> {
   code: number;
   success: boolean;
   message: string;
   time: string;
   data?: T;
-}
-
-export interface ApiErrorResponse {
-  code: number;
-  success: false;
-  message: string;
-  time: string;
-  details?: unknown;
+  meta?: unknown;
 }
 
 export interface PaginationParams {

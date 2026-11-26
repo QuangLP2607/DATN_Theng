@@ -51,13 +51,7 @@ const subjectApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.subjects) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách môn học không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async getSubjectById(id: string): Promise<Subject> {
@@ -65,13 +59,7 @@ const subjectApi = {
       `/subjects/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không tìm thấy môn học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async createSubject(payload: CreateSubjectPayload): Promise<Subject> {
@@ -80,13 +68,7 @@ const subjectApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể tạo môn học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async updateSubject(
@@ -98,13 +80,7 @@ const subjectApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật môn học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 };
 

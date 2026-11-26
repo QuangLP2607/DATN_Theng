@@ -1,3 +1,5 @@
+import axios from "axios";
+
 import type {
   ApiResponse,
   Pagination,
@@ -5,7 +7,7 @@ import type {
   SortOrder,
 } from "@/interfaces/common";
 
-import type { User, Role, UserStatus } from "@/interfaces/user";
+import type { User, Role, UserStatus, AvatarMimeType } from "@/interfaces/user";
 
 import apiClient from "./apiClient";
 
@@ -13,6 +15,7 @@ import apiClient from "./apiClient";
  * ==================== TYPES ====================
  */
 
+// User sorting
 export type UserSortBy =
   | "name"
   | "email"
@@ -21,10 +24,7 @@ export type UserSortBy =
   | "createdAt"
   | "updatedAt";
 
-export interface UserListItem extends User {
-  classCount: number;
-}
-
+// User list
 export interface GetUsersParams extends PaginationParams {
   search?: string;
   role?: Role;
@@ -34,25 +34,45 @@ export interface GetUsersParams extends PaginationParams {
 }
 
 export interface GetUsersResponse {
-  users: UserListItem[];
+  users: User[];
   pagination: Pagination;
 }
 
+// Update profile
 export interface UpdateProfileInput {
   name?: string;
-  avatar?: string | null;
+  avatarKey?: string | null;
 }
 
+// Update user (Admin)
 export interface UpdateUserInput extends UpdateProfileInput {
   role?: Role;
   status?: UserStatus;
+}
+
+// Avatar upload
+export interface CreateAvatarUploadInput {
+  fileName: string;
+  mimeType: AvatarMimeType;
+  size: number;
+}
+
+export interface CreateAvatarUploadResponse {
+  sessionId: string;
+  url: string;
+  fields: Record<string, string>;
+  expiresIn: number;
+}
+
+export interface CompleteAvatarUploadInput {
+  sessionId: string;
 }
 
 /*
  * ==================== API ====================
  */
 
-const userApi = {
+const userService = {
   // Get users
   async getUsers(params?: GetUsersParams): Promise<GetUsersResponse> {
     const response = await apiClient.get<ApiResponse<GetUsersResponse>>(
@@ -60,27 +80,69 @@ const userApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.users) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách người dùng không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Get current user
+  async getMe(): Promise<User> {
+    const response = await apiClient.get<ApiResponse<User>>("/users/me");
+
+    return response.data.data!;
+  },
+
+  // Update current user profile
   async updateMe(data: UpdateProfileInput): Promise<User> {
     const response = await apiClient.patch<ApiResponse<User>>(
       "/users/me",
       data,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu người dùng trả về không hợp lệ.");
-    }
+    return response.data.data!;
+  },
 
-    return response.data.data;
+  // Create avatar upload session
+  async createAvatarUpload(
+    data: CreateAvatarUploadInput,
+  ): Promise<CreateAvatarUploadResponse> {
+    const response = await apiClient.post<
+      ApiResponse<CreateAvatarUploadResponse>
+    >("/users/me/avatar/upload", data);
+
+    return response.data.data!;
+  },
+
+  // Upload avatar directly to S3
+  async uploadAvatarFile(
+    url: string,
+    fields: Record<string, string>,
+    file: File,
+  ): Promise<void> {
+    const formData = new FormData();
+
+    Object.entries(fields).forEach(([key, value]) => {
+      formData.append(key, value);
+    });
+
+    formData.append("file", file);
+
+    await axios.post(url, formData);
+  },
+
+  // Complete avatar upload
+  async completeAvatarUpload(data: CompleteAvatarUploadInput): Promise<User> {
+    const response = await apiClient.post<ApiResponse<User>>(
+      "/users/me/avatar/complete",
+      data,
+    );
+
+    return response.data.data!;
+  },
+
+  // Get user by ID
+  async getUserById(id: string): Promise<User> {
+    const response = await apiClient.get<ApiResponse<User>>(`/users/${id}`);
+
+    return response.data.data!;
   },
 
   // Update user (Admin)
@@ -90,12 +152,8 @@ const userApi = {
       data,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu người dùng trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 };
 
-export default userApi;
+export default userService;

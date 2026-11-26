@@ -1,123 +1,521 @@
-.wrapper {
-  padding: 20px;
+.lesson-content-state {
+  width: 100%;
 }
 
-.header {
+.lesson-content {
+  width: 100%;
+  min-width: 0;
+  padding-bottom: 32px;
+}
+
+/* ==================== LESSON HEADING ==================== */
+
+.lesson-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px;
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #eef2ff;
-  color: #6366f1;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.title {
-  margin: 8px 0 0;
-  color: var(--color-text);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.meta {
+.lesson-heading-info {
+  min-width: 0;
+  width: 100%;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  color: var(--color-muted);
-  font-size: 14px;
+  align-content: center;
+  justify-content: space-between;
 
-  svg {
-    width: 14px;
-    height: 14px;
+  .lesson-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    margin-bottom: 12px;
+    color: var(--color-primary);
+    background: var(--color-primary-light);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 600;
+
+    svg {
+      font-size: 16px;
+    }
+  }
+
+  h1 {
+    margin: 0;
+    color: var(--color-sidebar);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 }
 
-.separator {
-  margin: 0 2px;
-}
-
-.completed-button {
+.lesson-duration {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 7px;
   padding: 8px 12px;
-  border: 1px solid #86efac;
-  border-radius: 8px;
-  background: #dcfce7;
-  color: #15803d;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: default;
+  color: var(--color-muted);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 500;
 
   svg {
-    width: 16px;
-    height: 16px;
+    font-size: 17px;
   }
+}
+
+/* ==================== LESSON BODY ==================== */
+
+.lesson-body {
+  margin-bottom: 28px;
 }
 
 .video-placeholder {
   display: flex;
-  aspect-ratio: 16 / 9;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin-top: 20px;
-  padding: 20px;
-  border-radius: 12px;
-  background: var(--color-sidebar, #1e1b4b);
-  color: white;
+  min-height: 280px;
+  padding: 32px;
+  color: var(--color-muted);
+  background: var(--color-bg);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
   text-align: center;
+
+  > svg {
+    color: var(--color-primary);
+    font-size: 48px;
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  span {
+    max-width: 100%;
+    color: var(--color-muted);
+    font-size: 14px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
 }
 
-.video-icon {
-  width: 48px;
-  height: 48px;
-  color: #c7d2fe;
+.text-content {
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.video-title {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
+/* ==================== ATTACHMENTS ==================== */
+
+.attachments {
+  padding: 20px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
 }
 
-.video-description {
-  max-width: 520px;
-  margin: 0;
-  color: #c7d2fe;
-  font-size: 14px;
+.attachments-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--color-sidebar);
+    font-size: 16px;
+    font-weight: 700;
+
+    svg {
+      color: var(--color-primary);
+      font-size: 20px;
+    }
+  }
+}
+
+.attachments-count {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  color: var(--color-muted);
+  background: var(--color-bg);
+  border-radius: var(--radius-xl);
+  font-size: 12px;
+}
+
+/* ==================== ATTACHMENT LIST ==================== */
+
+.attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attachment-item {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  transition: border-color 0.2s ease;
+
+  &:hover {
+    border-color: var(--color-primary-light);
+  }
+
+  &--active {
+    border-color: var(--color-primary-light);
+  }
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease;
+
+  &:hover {
+    background: var(--color-bg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+}
+
+.attachment-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+  border-radius: var(--radius-md);
+
+  svg {
+    font-size: 20px;
+  }
+}
+
+.attachment-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+
+.attachment-title {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.notes {
-  margin-top: 16px;
-  padding-top: 16px;
+.attachment-filename {
+  color: var(--color-subtle);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.attachment-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  color: var(--color-subtle);
+  border-radius: var(--radius-sm);
+  transition: color 0.2s ease;
+
+  svg {
+    font-size: 18px;
+  }
+}
+
+.attachment-item--active .attachment-toggle {
+  color: var(--color-primary);
+}
+
+/* ==================== PREVIEW ==================== */
+
+.attachment-preview {
   border-top: 1px solid var(--color-border);
 }
 
-.notes-title {
-  color: var(--color-text);
-  font-family: var(--font-display);
-  font-weight: 700;
+.preview-content {
+  min-width: 0;
+  background: var(--color-bg);
 }
 
-.notes-content {
-  margin: 8px 0 0;
+/* Loading */
+
+.attachment-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 130px;
+  padding: 24px;
   color: var(--color-muted);
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 13px;
+
+  svg {
+    color: var(--color-primary);
+    font-size: 20px;
+    animation: attachment-spin 1s linear infinite;
+  }
+}
+
+@keyframes attachment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Error */
+
+.attachment-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 120px;
+  padding: 20px;
+  color: var(--color-danger);
+  background: var(--color-danger-light);
+  font-size: 13px;
+  text-align: center;
+
+  > svg {
+    font-size: 20px;
+  }
+
+  span {
+    line-height: 1.6;
+  }
+
+  button {
+    padding: 6px 11px;
+    color: var(--color-danger);
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-bg);
+    }
+  }
+}
+
+/* Image */
+
+.image-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  max-height: 500px;
+  overflow: auto;
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 480px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* Video */
+
+.media-preview {
+  width: 100%;
+  background: var(--color-text);
+
+  video {
+    display: block;
+    width: 100%;
+    max-height: 520px;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+  }
+}
+
+/* Audio */
+
+.audio-preview {
+  padding: 24px;
+
+  audio {
+    display: block;
+    width: 100%;
+  }
+}
+
+/* PDF / Office */
+
+.document-frame {
+  display: block;
+  width: 100%;
+  height: 600px;
+  border: none;
+  background: var(--color-card);
+}
+
+/* Unsupported */
+
+.unsupported-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 190px;
+  padding: 28px;
+  text-align: center;
+
+  > svg {
+    color: var(--color-primary);
+    font-size: 40px;
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    color: #ffffff;
+    background: var(--color-primary);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background 0.2s ease;
+
+    &:hover {
+      background: var(--color-primary-dark);
+    }
+
+    svg {
+      font-size: 16px;
+    }
+  }
+}
+
+/* ==================== RESPONSIVE ==================== */
+
+@media (max-width: 768px) {
+  .lesson-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .lesson-heading-info h1 {
+    font-size: 21px;
+  }
+
+  .lesson-duration {
+    align-self: flex-start;
+  }
+
+  .attachments {
+    padding: 16px;
+  }
+
+  .document-frame {
+    height: 480px;
+  }
+
+  .image-preview img {
+    max-height: 400px;
+  }
+
+  .media-preview video {
+    max-height: 400px;
+  }
+}
+
+@media (max-width: 480px) {
+  .lesson-heading-info h1 {
+    font-size: 19px;
+  }
+
+  .attachments {
+    padding: 12px;
+  }
+
+  .attachments-heading h2 {
+    font-size: 15px;
+  }
+
+  .attachment-row {
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .attachment-icon {
+    width: 34px;
+    height: 34px;
+
+    svg {
+      font-size: 18px;
+    }
+  }
+
+  .attachment-title {
+    font-size: 12px;
+  }
+
+  .document-frame {
+    height: 420px;
+  }
+
+  .attachment-error {
+    flex-direction: column;
+  }
 }

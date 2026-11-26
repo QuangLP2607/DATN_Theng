@@ -6,16 +6,8 @@ import { nonEmptyObject, stringSchema } from "../../../utils/zod";
 export const updateUserSchema = nonEmptyObject(
   z.object({
     name: stringSchema("Name", 1, 100).optional(),
-
-    avatarKey: z
-      .string()
-      .trim()
-      .max(500, "Avatar key is too long")
-      .nullable()
-      .optional(),
-
+    avatarKey: stringSchema("Avatar key", 0, 500).nullable().optional(),
     role: z.enum(UserRole).optional(),
-
     status: z.enum(UserStatus).optional(),
   }),
 );

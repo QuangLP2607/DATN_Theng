@@ -69,13 +69,7 @@ const lessonApi = {
       `/lessons/${id}`,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Dữ liệu bài học trả về không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Create lesson
@@ -88,13 +82,7 @@ const lessonApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể tạo bài học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Update lesson
@@ -107,13 +95,7 @@ const lessonApi = {
       payload,
     );
 
-    const data = response.data.data;
-
-    if (!data) {
-      throw new Error("Không thể cập nhật bài học.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Delete lesson

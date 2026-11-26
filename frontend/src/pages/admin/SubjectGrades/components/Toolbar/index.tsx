@@ -1,7 +1,7 @@
 import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
 
-import Select, { type SelectOption } from "@/components/Select";
+import Select, { type SelectOption } from "@/components/common/Select";
 
 import styles from "./Toolbar.module.scss";
 

@@ -72,13 +72,7 @@ const classApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.classes) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách lớp học không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   async getClassById(id: string): Promise<ClassDetail> {
@@ -86,21 +80,13 @@ const classApi = {
       `/classes/${id}`,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu lớp học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   async createClass(data: CreateClassInput): Promise<Class> {
     const response = await apiClient.post<ApiResponse<Class>>("/classes", data);
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu lớp học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   async updateClass(id: string, data: UpdateClassInput): Promise<Class> {
@@ -109,11 +95,7 @@ const classApi = {
       data,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu lớp học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   async deleteClass(id: string): Promise<void> {

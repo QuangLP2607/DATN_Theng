@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 import { UserRole } from "../../../generated/prisma/enums";
-import { normalizedEmailSchema, stringSchema } from "../../../utils/zod";
+import { emailSchema, stringSchema } from "../../../utils/zod";
 
 export const signUpSchema = z
   .object({
-    email: normalizedEmailSchema,
-    name: stringSchema("Name", 1, 100),
+    email: emailSchema,
+    name: stringSchema("Tên", 1, 100),
     role: z.enum(UserRole),
   })
   .strict();

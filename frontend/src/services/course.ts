@@ -80,13 +80,7 @@ const courseApi = {
       { params },
     );
 
-    const data = response.data.data;
-
-    if (!data || !Array.isArray(data.courses) || !data.pagination) {
-      throw new Error("Dữ liệu danh sách khóa học không hợp lệ.");
-    }
-
-    return data;
+    return response.data.data!;
   },
 
   // Get course detail
@@ -95,11 +89,7 @@ const courseApi = {
       `/courses/${id}`,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu khóa học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   // Create course
@@ -109,11 +99,7 @@ const courseApi = {
       data,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu khóa học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   // Update course
@@ -123,11 +109,7 @@ const courseApi = {
       data,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu khóa học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   // Delete course
@@ -141,11 +123,7 @@ const courseApi = {
       `/courses/${id}/publish`,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu khóa học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 
   // Unpublish course
@@ -154,11 +132,7 @@ const courseApi = {
       `/courses/${id}/unpublish`,
     );
 
-    if (!response.data.data) {
-      throw new Error("Dữ liệu khóa học trả về không hợp lệ.");
-    }
-
-    return response.data.data;
+    return response.data.data!;
   },
 };
 

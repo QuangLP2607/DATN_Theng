@@ -1,44 +1,62 @@
-import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
+import { Icon } from "@iconify/react";
 
 import styles from "./Navigation.module.scss";
 
 const cx = classNames.bind(styles);
 
 interface NavigationProps {
-  hasPrevious?: boolean;
-  hasNext?: boolean;
-  onPrevious?: () => void;
-  onNext?: () => void;
+  previousTitle?: string;
+  nextTitle?: string;
+  current: number;
+  total: number;
+  onPrevious: () => void;
+  onNext: () => void;
 }
 
 export default function Navigation({
-  hasPrevious = false,
-  hasNext = true,
+  previousTitle,
+  nextTitle,
+  current,
+  total,
   onPrevious,
   onNext,
 }: NavigationProps) {
   return (
-    <div className={cx("wrapper")}>
+    <footer className={cx("lesson-navigation")}>
       <button
         type="button"
-        className={cx("button", "previous")}
-        disabled={!hasPrevious}
+        className={cx("navigation-button", "previous")}
+        disabled={!previousTitle}
         onClick={onPrevious}
       >
-        <Icon icon="lucide:arrow-left" aria-hidden="true" />
-        Bài trước
+        <Icon icon="solar:arrow-left-linear" />
+
+        <span className={cx("navigation-info")}>
+          <small>Bài trước</small>
+          <strong>{previousTitle ?? "Bài đầu tiên"}</strong>
+        </span>
       </button>
+
+      <span className={cx("lesson-counter")}>
+        <span>{current}</span>
+        <span className={cx("counter-divider")}>/</span>
+        {total}
+      </span>
 
       <button
         type="button"
-        className={cx("button", "next")}
-        disabled={!hasNext}
+        className={cx("navigation-button", "next")}
+        disabled={!nextTitle}
         onClick={onNext}
       >
-        Bài tiếp theo
-        <Icon icon="lucide:arrow-right" aria-hidden="true" />
+        <span className={cx("navigation-info")}>
+          <small>Bài tiếp theo</small>
+          <strong>{nextTitle ?? "Đã hoàn thành"}</strong>
+        </span>
+
+        <Icon icon="solar:arrow-right-linear" />
       </button>
-    </div>
+    </footer>
   );
 }

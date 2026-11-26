@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { paginationQuerySchema } from "../../../utils/zod";
+import { paginationQuerySchema, stringSchema } from "../../../utils/zod";
 
 export const listSubjectsQuerySchema = paginationQuerySchema.extend({
-  search: z.string().trim().max(100).optional(),
+  search: stringSchema("Search", 0, 100).optional(),
 
   sortBy: z
     .enum(["code", "title", "createdAt", "updatedAt"])

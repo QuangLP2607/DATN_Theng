@@ -15,16 +15,7 @@
     user-select: none;
   }
 
-  &__brand-icon {
-    display: block;
-    flex-shrink: 0;
-    height: 100%;
-    width: auto;
-    object-fit: contain;
-    pointer-events: none;
-    -webkit-user-drag: none;
-  }
-
+  &__brand-icon,
   &__brand-text {
     display: block;
     flex-shrink: 0;
@@ -63,12 +54,11 @@
   }
 
   &__feature-item {
-    flex: 1;
-    min-width: 0;
-
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 5px;
+    min-width: 0;
   }
 
   &__feature-icon {
@@ -90,5 +80,53 @@
   &__feature-description {
     color: #e0e7ff;
     font-size: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .login-intro {
+    gap: 24px;
+    padding: 28px 32px;
+
+    &__content {
+      margin: 0;
+    }
+
+    &__title {
+      font-size: 24px;
+    }
+
+    &__title br {
+      display: none;
+    }
+
+    &__description {
+      margin-top: 8px;
+    }
+
+    &__features {
+      padding-top: 12px;
+    }
+  }
+}
+
+@media (max-width: 480px) {
+  .login-intro {
+    gap: 0;
+    padding: 24px 24px 20px;
+    background: #1e1b4b;
+
+    &__brand {
+      height: 38px;
+      gap: 9px;
+    }
+
+    &__content {
+      display: none;
+    }
+
+    &__features {
+      display: none;
+    }
   }
 }

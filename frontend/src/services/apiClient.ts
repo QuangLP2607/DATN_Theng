@@ -1,4 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
+import type { ApiResponse } from "@/interfaces/common";
 
 interface RefreshTokenResponse {
   data: {
@@ -21,6 +22,22 @@ const apiClient = axios.create({
 });
 
 // ========================================
+// ERROR NORMALIZER
+// ========================================
+
+const normalizeError = (error: unknown): Error => {
+  if (axios.isAxiosError<ApiResponse>(error)) {
+    return new Error(
+      error.response?.data?.message ?? "Đã xảy ra lỗi. Vui lòng thử lại.",
+    );
+  }
+
+  return error instanceof Error
+    ? error
+    : new Error("Đã xảy ra lỗi. Vui lòng thử lại.");
+};
+
+// ========================================
 // AUTH FAILURE HANDLER
 // ========================================
 
@@ -40,7 +57,6 @@ export const setAuthFailureHandler = (handler: () => void) => {
 // REFRESH TOKEN
 // ========================================
 
-// Dùng chung một Promise cho các request đồng thời.
 let refreshPromise: Promise<string> | null = null;
 
 const refreshAccessToken = (): Promise<string> => {
@@ -84,15 +100,14 @@ apiClient.interceptors.request.use(
       config.headers.Authorization = `Bearer ${accessToken}`;
     }
 
-    // FormData cần để Axios tự thiết lập Content-Type
-    // và tự thêm multipart boundary.
+    // FormData: Axios tự thiết lập Content-Type và multipart boundary.
     if (config.data instanceof FormData) {
       config.headers.delete("Content-Type");
     }
 
     return config;
   },
-  (error: unknown) => Promise.reject(error),
+  (error: unknown) => Promise.reject(normalizeError(error)),
 );
 
 // ========================================
@@ -104,24 +119,28 @@ apiClient.interceptors.response.use(
 
   async (error: unknown) => {
     if (!axios.isAxiosError(error)) {
-      return Promise.reject(error);
+      return Promise.reject(normalizeError(error));
     }
 
     const originalRequest = error.config as RetryableRequestConfig | undefined;
 
-    // Không refresh nếu không phải 401.
-    // Không refresh nếu request đã retry.
-    // Không refresh khi đăng nhập thất bại.
+    const url = originalRequest?.url ?? "";
+
+    // Không refresh nếu:
+    // - Không phải 401
+    // - Không có request gốc
+    // - Request đã retry
+    // - Request thuộc auth endpoint không cần refresh
     if (
       error.response?.status !== 401 ||
       !originalRequest ||
       originalRequest._retry ||
-      originalRequest.url?.startsWith("/auth/login")
+      url.startsWith("/auth/sign-in") ||
+      url.startsWith("/auth/activate-account")
     ) {
-      return Promise.reject(error);
+      return Promise.reject(normalizeError(error));
     }
 
-    // Đánh dấu request đã thực hiện retry.
     originalRequest._retry = true;
 
     try {
@@ -129,14 +148,12 @@ apiClient.interceptors.response.use(
 
       originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
 
-      // Gửi lại request ban đầu.
       return apiClient(originalRequest);
     } catch {
       // Refresh thất bại: đồng bộ trạng thái đăng xuất.
       onAuthFailure?.();
 
-      // Giữ AxiosError ban đầu.
-      return Promise.reject(error);
+      return Promise.reject(normalizeError(error));
     }
   },
 );

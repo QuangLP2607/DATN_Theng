@@ -2,7 +2,9 @@ import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
 import { useNavigate } from "react-router-dom";
 
-import DataTable, { type DataTableColumn } from "@/components/DataTable";
+import DataTable, {
+  type DataTableColumn,
+} from "@/components/data-display/DataTable";
 import type { UserListItem } from "@/services/users";
 
 import styles from "./RecentUsers.module.scss";

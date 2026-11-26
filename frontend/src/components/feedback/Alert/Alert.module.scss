@@ -1,0 +1,230 @@
+.alert {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 1000;
+
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+
+  width: min(380px, calc(100vw - 40px));
+  box-sizing: border-box;
+  padding: 14px 12px;
+
+  border: 1px solid;
+  border-radius: var(--radius-md);
+
+  backdrop-filter: blur(6px);
+  box-shadow: var(--shadow-md);
+
+  transform: translateY(-20px) scale(0.95);
+  opacity: 0;
+
+  overflow: hidden;
+
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    box-shadow 0.3s ease;
+
+  &--show {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    box-shadow: var(--shadow-lg);
+  }
+
+  // Success
+  &--success {
+    color: var(--color-success);
+    background-color: var(--color-success-light);
+    border-color: var(--color-success);
+
+    .alert__icon {
+      color: var(--color-success);
+    }
+
+    .alert__close {
+      color: var(--color-success);
+
+      &:hover {
+        color: color-mix(in srgb, var(--color-success) 75%, var(--color-text));
+      }
+    }
+
+    .alert__progress {
+      background-color: var(--color-success);
+    }
+  }
+
+  // Error
+  &--error {
+    color: var(--color-danger);
+    background-color: var(--color-danger-light);
+    border-color: var(--color-danger);
+
+    .alert__icon {
+      color: var(--color-danger);
+    }
+
+    .alert__close {
+      color: var(--color-danger);
+
+      &:hover {
+        color: color-mix(in srgb, var(--color-danger) 75%, var(--color-text));
+      }
+    }
+
+    .alert__progress {
+      background-color: var(--color-danger);
+    }
+  }
+
+  // Warning
+  &--warning {
+    color: var(--color-warning);
+    background-color: var(--color-warning-light);
+    border-color: var(--color-warning);
+
+    .alert__icon {
+      color: var(--color-warning);
+    }
+
+    .alert__close {
+      color: var(--color-warning);
+
+      &:hover {
+        color: color-mix(in srgb, var(--color-warning) 75%, var(--color-text));
+      }
+    }
+
+    .alert__progress {
+      background-color: var(--color-warning);
+    }
+  }
+
+  // Content
+  &__icon {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+
+    animation: alert-icon-bounce 0.4s ease;
+  }
+
+  &__wrapper {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+
+    min-width: 0;
+  }
+
+  &__title {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  &__content {
+    margin: 0;
+
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    overflow-wrap: anywhere;
+  }
+
+  // Close button
+  &__close {
+    flex-shrink: 0;
+
+    display: grid;
+    place-items: center;
+
+    width: 24px;
+    height: 24px;
+    padding: 0;
+
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+
+    cursor: pointer;
+
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease;
+
+    &:hover {
+      background-color: rgb(15 23 42 / 5%);
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  // Progress
+  &__progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+
+    width: 100%;
+    height: 3px;
+
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+
+    animation-name: alert-progress;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+}
+
+// Animations
+@keyframes alert-progress {
+  from {
+    width: 100%;
+  }
+
+  to {
+    width: 0%;
+  }
+}
+
+@keyframes alert-icon-bounce {
+  0% {
+    transform: translateY(-5px);
+  }
+
+  50% {
+    transform: translateY(2px);
+  }
+
+  100% {
+    transform: translateY(0);
+  }
+}
+
+// Responsive
+@media (max-width: 480px) {
+  .alert {
+    top: 12px;
+    right: 12px;
+
+    width: calc(100vw - 24px);
+    padding: 12px 10px;
+  }
+}

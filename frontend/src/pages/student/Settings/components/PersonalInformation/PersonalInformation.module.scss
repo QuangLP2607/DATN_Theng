@@ -1,0 +1,390 @@
+.section {
+  width: 100%;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* ==================== HEADER ==================== */
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 26px;
+  border-bottom: 1px solid var(--color-border);
+
+  h2 {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--color-muted);
+    font-family: var(--font-body);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+
+.sectionIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+
+  border-radius: 12px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+
+  font-size: 20px;
+}
+
+/* ==================== BODY ==================== */
+
+.sectionBody {
+  padding: 26px;
+}
+
+/* ==================== UNSAVED NOTICE ==================== */
+
+.unsavedNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+
+  padding: 12px 14px;
+  margin-bottom: 24px;
+
+  border: 1px solid var(--color-primary);
+  border-radius: 9px;
+
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.6;
+
+  > :first-child {
+    flex-shrink: 0;
+    margin-top: 2px;
+    font-size: 16px;
+  }
+}
+
+/* ==================== AVATAR ==================== */
+
+.avatarWrapper {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+
+  padding-bottom: 26px;
+  margin-bottom: 26px;
+
+  border-bottom: 1px solid var(--color-border);
+}
+
+.avatarInfo {
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  p {
+    margin: 5px 0 12px;
+    color: var(--color-muted);
+    font-family: var(--font-body);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+}
+
+.uploadButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  min-height: 36px;
+  padding: 0 12px;
+
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+
+  background: var(--color-card);
+  color: var(--color-text);
+
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    opacity 0.2s ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--color-primary);
+    background: var(--color-primary-light);
+    color: var(--color-primary);
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+/* ==================== FORM ==================== */
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 22px;
+  row-gap: 24px;
+}
+
+.formGroup {
+  min-width: 0;
+
+  > label {
+    display: block;
+    margin-bottom: 8px;
+
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+}
+
+/* ==================== READONLY FIELDS ==================== */
+
+.readonlyField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  min-height: 42px;
+  padding: 0 12px;
+
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+
+  background: var(--color-bg);
+  color: var(--color-text);
+
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.roleBadge {
+  display: inline-flex;
+  align-items: center;
+
+  padding: 4px 9px;
+
+  border-radius: 6px;
+
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ==================== STATUS ==================== */
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.statusActive {
+  color: var(--color-success);
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+
+  border-radius: 50%;
+  background: var(--color-subtle);
+}
+
+.statusActive .statusDot {
+  background: var(--color-success);
+}
+
+/* ==================== FOOTER ==================== */
+
+.sectionFooter {
+  display: flex;
+  justify-content: flex-end;
+
+  padding-top: 22px;
+  margin-top: 26px;
+
+  border-top: 1px solid var(--color-border);
+}
+
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  min-width: 130px;
+  min-height: 40px;
+  padding: 0 18px;
+
+  border: 1px solid transparent;
+  border-radius: 9px;
+
+  background: var(--color-primary);
+  color: #fff;
+
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--color-primary-dark);
+    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.18);
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+}
+
+/* ==================== RESPONSIVE ==================== */
+
+@media (max-width: 768px) {
+  .sectionHeader {
+    padding: 20px;
+  }
+
+  .sectionBody {
+    padding: 20px;
+  }
+
+  .formGrid {
+    grid-template-columns: 1fr;
+    row-gap: 20px;
+  }
+
+  .avatarWrapper {
+    gap: 18px;
+    width: 50px;
+    aspect-ratio: 1;
+    padding-bottom: 22px;
+    margin-bottom: 22px;
+  }
+}
+
+@media (max-width: 480px) {
+  .sectionHeader {
+    gap: 12px;
+    padding: 16px;
+
+    h2 {
+      font-size: 15px;
+    }
+
+    p {
+      font-size: 12px;
+    }
+  }
+
+  .sectionIcon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+
+  .sectionBody {
+    padding: 16px;
+  }
+
+  .unsavedNotice {
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 20px;
+    font-size: 11px;
+  }
+
+  .avatarWrapper {
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .avatarInfo {
+    h3 {
+      font-size: 13px;
+    }
+  }
+
+  .uploadButton {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  .sectionFooter {
+    padding-top: 18px;
+    margin-top: 22px;
+
+    .primaryButton {
+      width: 100%;
+    }
+  }
+}

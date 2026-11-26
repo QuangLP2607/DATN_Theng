@@ -1,44 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type ComponentProps } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import classNames from "classnames/bind";
 
-import authApi from "@/services/auth";
+import Alert, { type AlertData } from "@/components/feedback/Alert";
+import Input from "@/components/common/Input";
+import authApi, { type ActivateAccountPayload } from "@/services/auth";
+
+import Logo from "@/assets/images/logo_text.svg";
 
 import styles from "./ActivateAccount.module.scss";
 
 const cx = classNames.bind(styles);
 
-interface ActivateAccountPayload {
-  token: string;
-  password: string;
-  confirmPassword: string;
-}
-
-interface ApiErrorResponse {
-  message?: string;
-}
-
 type ActivationStatus = "idle" | "success";
 
-const getErrorMessage = (error: unknown): string => {
-  if (typeof error === "object" && error !== null && "response" in error) {
-    const response = error.response;
-
-    if (
-      typeof response === "object" &&
-      response !== null &&
-      "data" in response
-    ) {
-      const data = response.data as ApiErrorResponse;
-
-      if (typeof data.message === "string") {
-        return data.message;
-      }
-    }
-  }
-
-  return "Không thể kích hoạt tài khoản. Vui lòng thử lại.";
-};
+type FormSubmitHandler = NonNullable<ComponentProps<"form">["onSubmit"]>;
 
 function ActivateAccount() {
   const [searchParams] = useSearchParams();
@@ -46,41 +22,35 @@ function ActivateAccount() {
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<ActivationStatus>("idle");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [alert, setAlert] = useState<AlertData | null>(null);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const clearAlert = useCallback(() => {
+    setAlert(null);
+  }, []);
+
+  const handleSubmit: FormSubmitHandler = async (event) => {
     event.preventDefault();
 
     if (submitting) return;
 
-    if (!token) {
-      setErrorMessage(
-        "Liên kết kích hoạt không hợp lệ. Vui lòng kiểm tra lại email.",
-      );
-      return;
-    }
-
-    if (password.length < 8) {
-      setErrorMessage("Mật khẩu phải có ít nhất 8 ký tự.");
-      return;
-    }
-
     if (password !== confirmPassword) {
-      setErrorMessage("Mật khẩu xác nhận không khớp.");
+      setAlert({
+        type: "error",
+        title: "Xác thực thất bại",
+        content: "Mật khẩu xác nhận không khớp.",
+      });
       return;
     }
 
     try {
       setSubmitting(true);
-      setErrorMessage("");
+      clearAlert();
 
       const payload: ActivateAccountPayload = {
         token,
         password,
-        confirmPassword,
       };
 
       await authApi.activateAccount(payload);
@@ -89,7 +59,14 @@ function ActivateAccount() {
       setPassword("");
       setConfirmPassword("");
     } catch (error: unknown) {
-      setErrorMessage(getErrorMessage(error));
+      setAlert({
+        type: "error",
+        title: "Kích hoạt thất bại",
+        content:
+          error instanceof Error
+            ? error.message
+            : "Không thể kích hoạt tài khoản. Vui lòng thử lại.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -98,8 +75,8 @@ function ActivateAccount() {
   return (
     <main className={cx("page")}>
       <section className={cx("card")}>
-        <Link to="/login" className={cx("brand")}>
-          EduLearning
+        <Link to="/" className={cx("brand")}>
+          <img src={Logo} alt="EduLearning" />
         </Link>
 
         {status === "success" ? (
@@ -115,7 +92,7 @@ function ActivateAccount() {
               khẩu vừa tạo.
             </p>
 
-            <Link to="/login" className={cx("submitButton", "linkButton")}>
+            <Link to="/" className={cx("submitButton", "linkButton")}>
               Đến trang đăng nhập
             </Link>
           </div>
@@ -133,62 +110,50 @@ function ActivateAccount() {
             </p>
 
             {!token && (
-              <div className={cx("alert", "errorAlert")} role="alert">
-                Liên kết không có mã kích hoạt. Vui lòng mở lại đường dẫn trong
-                email.
-              </div>
+              <Alert
+                alert={{
+                  type: "error",
+                  title: "Liên kết không hợp lệ",
+                  content:
+                    "Liên kết không có mã kích hoạt. Vui lòng mở lại đường dẫn trong email.",
+                  duration: 5000,
+                }}
+                clearAlert={() => {}}
+              />
             )}
 
             <form onSubmit={handleSubmit} className={cx("form")}>
-              <div className={cx("field")}>
-                <label htmlFor="password">Mật khẩu mới</label>
+              <Input
+                id="password"
+                label="Mật khẩu mới"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Nhập mật khẩu mới"
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  clearAlert();
+                }}
+                minLength={6}
+                required
+                disabled={submitting || !token}
+                hint="Mật khẩu tối thiểu 6 ký tự."
+              />
 
-                <div className={cx("passwordWrapper")}>
-                  <input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="new-password"
-                    placeholder="Nhập mật khẩu mới"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    minLength={8}
-                    required
-                    disabled={submitting || !token}
-                  />
-
-                  <button
-                    type="button"
-                    className={cx("togglePassword")}
-                    onClick={() => setShowPassword((current) => !current)}
-                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  >
-                    {showPassword ? "Ẩn" : "Hiện"}
-                  </button>
-                </div>
-
-                <span className={cx("hint")}>Mật khẩu tối thiểu 8 ký tự.</span>
-              </div>
-
-              <div className={cx("field")}>
-                <label htmlFor="confirmPassword">Xác nhận mật khẩu</label>
-
-                <input
-                  id="confirmPassword"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  placeholder="Nhập lại mật khẩu"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  required
-                  disabled={submitting || !token}
-                />
-              </div>
-
-              {errorMessage && (
-                <div className={cx("alert", "errorAlert")} role="alert">
-                  {errorMessage}
-                </div>
-              )}
+              <Input
+                id="confirmPassword"
+                label="Xác nhận mật khẩu"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Nhập lại mật khẩu"
+                value={confirmPassword}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
+                  clearAlert();
+                }}
+                required
+                disabled={submitting || !token}
+              />
 
               <button
                 type="submit"
@@ -200,11 +165,13 @@ function ActivateAccount() {
             </form>
 
             <div className={cx("footer")}>
-              Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
+              Đã có tài khoản? <Link to="/">Đăng nhập</Link>
             </div>
           </>
         )}
       </section>
+
+      {alert && <Alert alert={alert} clearAlert={clearAlert} />}
 
       <p className={cx("copyright")}>
         © {new Date().getFullYear()} EduLearning

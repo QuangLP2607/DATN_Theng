@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Icon } from "@iconify/react";
 import classNames from "classnames/bind";
 
-import Select, { type SelectOption } from "@/components/Select";
+import Icon from "@/components/common/Icon";
+import Select, { type SelectOption } from "@/components/common/Select";
 
 import type { Subject } from "@/interfaces/subject";
 import type { GradeLevel } from "@/interfaces/subjectGrade";
@@ -101,11 +101,7 @@ export default function Toolbar({
     <div className={cx("wrapper")}>
       {/* SEARCH */}
       <div className={cx("search-wrapper")}>
-        <Icon
-          className={cx("search-icon")}
-          icon="lucide:search"
-          aria-hidden="true"
-        />
+        <Icon className={cx("search-icon")} name="search" aria-hidden="true" />
 
         <input
           className={cx("search")}
@@ -127,7 +123,7 @@ export default function Toolbar({
           aria-expanded={isFilterOpen}
           onClick={() => setIsFilterOpen((previous) => !previous)}
         >
-          <Icon icon="lucide:sliders-horizontal" aria-hidden="true" />
+          <Icon name="slidersHorizontal" aria-hidden="true" />
 
           <span>Bộ lọc</span>
 
@@ -139,7 +135,7 @@ export default function Toolbar({
             className={cx("filter-chevron", {
               "filter-chevron-open": isFilterOpen,
             })}
-            icon="lucide:chevron-down"
+            name="chevronDown"
             aria-hidden="true"
           />
         </button>
@@ -148,7 +144,7 @@ export default function Toolbar({
           <div className={cx("filter-popover")}>
             <div className={cx("popover-header")}>
               <div className={cx("popover-title")}>
-                <Icon icon="lucide:filter" aria-hidden="true" />
+                <Icon name="filter" aria-hidden="true" />
                 <span>Bộ lọc khóa học</span>
               </div>
 
@@ -158,7 +154,7 @@ export default function Toolbar({
                 aria-label="Đóng bộ lọc"
                 onClick={() => setIsFilterOpen(false)}
               >
-                <Icon icon="lucide:x" />
+                <Icon name="close" />
               </button>
             </div>
 
@@ -203,7 +199,7 @@ export default function Toolbar({
                 <label>Năm học</label>
 
                 <div className={cx("year-filter")}>
-                  <Icon icon="lucide:calendar-days" aria-hidden="true" />
+                  <Icon name="calendarDays" aria-hidden="true" />
 
                   <input
                     type="number"
@@ -225,7 +221,7 @@ export default function Toolbar({
                 onClick={handleClearFilters}
                 disabled={!hasActiveFilters}
               >
-                <Icon icon="lucide:filter-x" aria-hidden="true" />
+                <Icon name="filterX" aria-hidden="true" />
                 <span>Xóa bộ lọc</span>
               </button>
 
@@ -256,7 +252,7 @@ export default function Toolbar({
 
       {/* ADD COURSE */}
       <button className={cx("add-button")} type="button" onClick={onAddCourse}>
-        <Icon icon="lucide:plus" aria-hidden="true" />
+        <Icon name="plus" aria-hidden="true" />
         <span>Thêm khóa học</span>
       </button>
     </div>

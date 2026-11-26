@@ -1,9 +1,12 @@
-import { useId, useState, type FormEvent } from "react";
-import { Icon } from "@iconify/react";
+import { useId, useState } from "react";
 import classNames from "classnames/bind";
+import axios from "axios";
 
-import Modal from "@/components/Modal";
-import Select, { type SelectOption } from "@/components/Select";
+import Icon from "@/components/common/Icon";
+import Input from "@/components/common/Input";
+import Modal, { ModalAction } from "@/components/feedback/Modal";
+import Select, { type SelectOption } from "@/components/common/Select";
+import Alert, { type AlertData } from "@/components/feedback/Alert";
 
 import type { Role } from "@/interfaces/user";
 import authApi from "@/services/auth";
@@ -14,8 +17,10 @@ const cx = classNames.bind(styles);
 
 interface AddUserModalProps {
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (email: string) => void;
 }
+
+type FormSubmitHandler = NonNullable<React.ComponentProps<"form">["onSubmit"]>;
 
 const roleOptions: SelectOption<Role>[] = [
   { label: "Học sinh", value: "STUDENT" },
@@ -29,19 +34,20 @@ export default function AddUserModal({
 }: AddUserModalProps) {
   const id = useId();
 
-  const nameId = `${id}-name`;
-  const emailId = `${id}-email`;
+  const formId = `${id}-form`;
   const roleId = `${id}-role`;
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("STUDENT");
-
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [alert, setAlert] = useState<AlertData | null>(null);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const clearAlert = () => {
+    setAlert(null);
+  };
+
+  const handleSubmit: FormSubmitHandler = async (event) => {
     event.preventDefault();
 
     if (loading) return;
@@ -50,12 +56,17 @@ export default function AddUserModal({
     const trimmedEmail = email.trim();
 
     if (!trimmedName || !trimmedEmail) {
-      setError("Vui lòng nhập đầy đủ họ tên và email.");
+      setAlert({
+        type: "error",
+        title: "Dữ liệu không hợp lệ",
+        content: "Vui lòng nhập đầy đủ họ tên và email.",
+        duration: 4000,
+      });
       return;
     }
 
+    setAlert(null);
     setLoading(true);
-    setError("");
 
     try {
       await authApi.createAccount({
@@ -64,107 +75,89 @@ export default function AddUserModal({
         role,
       });
 
-      setSuccess(true);
-      onSuccess();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể tạo tài khoản. Email có thể đã tồn tại hoặc bạn không có quyền thực hiện.",
-      );
+      onSuccess(trimmedEmail);
+    } catch (error) {
+      let message = "Không thể tạo tài khoản. Vui lòng thử lại.";
+
+      if (axios.isAxiosError(error)) {
+        const responseMessage = error.response?.data?.message;
+
+        if (typeof responseMessage === "string" && responseMessage.trim()) {
+          message = responseMessage;
+        }
+      } else if (error instanceof Error && error.message) {
+        message = error.message;
+      }
+
+      setAlert({
+        type: "error",
+        title: "Tạo tài khoản thất bại",
+        content: message,
+        duration: 4000,
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleNameChange = (value: string) => {
-    setName(value);
+  const footer = (
+    <>
+      <ModalAction variant="secondary" onClick={onClose} disabled={loading}>
+        Hủy
+      </ModalAction>
 
-    if (error) setError("");
-  };
-
-  const handleEmailChange = (value: string) => {
-    setEmail(value);
-
-    if (error) setError("");
-  };
-
-  const handleRoleChange = (value: Role) => {
-    setRole(value);
-
-    if (error) setError("");
-  };
+      <ModalAction type="submit" form={formId} disabled={loading}>
+        {loading ? (
+          <>
+            <Icon name="refresh" className={cx("loading-icon")} />
+            Đang gửi...
+          </>
+        ) : (
+          <>
+            <Icon name="arrowRight" />
+            Tạo và gửi email
+          </>
+        )}
+      </ModalAction>
+    </>
+  );
 
   return (
-    <Modal
-      title={success ? "Đã gửi email kích hoạt" : "Thêm người dùng"}
-      description={
-        success
-          ? "Hướng dẫn kích hoạt đã được gửi đến địa chỉ email."
-          : "Tạo tài khoản và gửi liên kết kích hoạt qua email."
-      }
-      onClose={onClose}
-      loading={loading}
-    >
-      {success ? (
-        <div className={cx("success-content")} role="status">
-          <Icon
-            icon="lucide:mail-check"
-            className={cx("success-icon")}
-            aria-hidden="true"
+    <>
+      <Modal
+        title="Thêm người dùng"
+        description="Tạo tài khoản và gửi liên kết kích hoạt qua email."
+        onClose={onClose}
+        loading={loading}
+        footer={footer}
+      >
+        <form id={formId} className={cx("form")} onSubmit={handleSubmit}>
+          <Input
+            label="Họ và tên"
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Nhập họ và tên"
+            maxLength={100}
+            autoComplete="name"
+            autoFocus
+            required
+            disabled={loading}
+            containerClassName={cx("field")}
           />
 
-          <p>
-            Tài khoản <strong>{email.trim()}</strong> đã được tạo. Người dùng
-            cần mở email để kích hoạt và thiết lập mật khẩu.
-          </p>
-
-          <button
-            className={cx("submit-button")}
-            type="button"
-            onClick={onClose}
-          >
-            Hoàn tất
-          </button>
-        </div>
-      ) : (
-        <form className={cx("form")} onSubmit={handleSubmit}>
-          <div className={cx("field")}>
-            <label htmlFor={nameId}>Họ và tên</label>
-
-            <input
-              id={nameId}
-              type="text"
-              value={name}
-              onChange={(event) => handleNameChange(event.target.value)}
-              placeholder="Nhập họ và tên"
-              maxLength={100}
-              autoComplete="name"
-              autoFocus
-              required
-              disabled={loading}
-            />
-
-            <span className={cx("hint")}>{name.length}/100 ký tự</span>
-          </div>
-
-          <div className={cx("field")}>
-            <label htmlFor={emailId}>Email</label>
-
-            <input
-              id={emailId}
-              type="email"
-              value={email}
-              onChange={(event) => handleEmailChange(event.target.value)}
-              placeholder="example@email.com"
-              maxLength={255}
-              autoComplete="email"
-              required
-              disabled={loading}
-            />
-
-            <span className={cx("hint")}>{email.length}/255 ký tự</span>
-          </div>
+          <Input
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="example@email.com"
+            maxLength={255}
+            autoComplete="email"
+            required
+            disabled={loading}
+            containerClassName={cx("field")}
+          />
 
           <div className={cx("field")}>
             <label id={roleId}>Vai trò</label>
@@ -172,7 +165,7 @@ export default function AddUserModal({
             <Select<Role>
               options={roleOptions}
               value={role}
-              onChange={handleRoleChange}
+              onChange={setRole}
               labelId={roleId}
               placeholder="Chọn vai trò"
               disabled={loading}
@@ -181,54 +174,17 @@ export default function AddUserModal({
           </div>
 
           <div className={cx("email-note")}>
-            <Icon icon="lucide:info" aria-hidden="true" />
+            <Icon name="help" aria-hidden="true" />
 
             <span>
               Người dùng sẽ nhận được email chứa liên kết kích hoạt có thời hạn
               và tự thiết lập mật khẩu.
             </span>
           </div>
-
-          {error && (
-            <p className={cx("error")} role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className={cx("footer")}>
-            <button
-              className={cx("cancel-button")}
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-            >
-              Hủy
-            </button>
-
-            <button
-              className={cx("submit-button")}
-              type="submit"
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Icon
-                    className={cx("loading-icon")}
-                    icon="lucide:loader-circle"
-                    aria-hidden="true"
-                  />
-                  Đang gửi...
-                </>
-              ) : (
-                <>
-                  <Icon icon="lucide:send" aria-hidden="true" />
-                  Tạo và gửi email
-                </>
-              )}
-            </button>
-          </div>
         </form>
-      )}
-    </Modal>
+      </Modal>
+
+      {alert && <Alert alert={alert} clearAlert={clearAlert} />}
+    </>
   );
 }

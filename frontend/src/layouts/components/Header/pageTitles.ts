@@ -2,6 +2,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin": "Tổng quan",
   "/admin/users": "Người dùng",
   "/admin/subjects": "Môn học",
+  "/admin/subject-grades": "Môn học",
   "/admin/courses": "Khóa học",
   "/admin/classes": "Lớp học",
   "/admin/statistics": "Thống kê",
@@ -25,6 +26,29 @@ const PAGE_TITLES: Record<string, string> = {
 };
 
 export function getPageTitle(pathname: string): string {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  return PAGE_TITLES[path] ?? "EduLearning";
+  // Loại bỏ dấu / ở cuối
+  let path = pathname.replace(/\/+$/, "") || "/";
+
+  // Loại bỏ Vite base path
+  path = path.replace(/^\/eduLearning(?=\/|$)/, "") || "/";
+
+  // Ưu tiên tìm route chính xác
+  if (PAGE_TITLES[path]) {
+    return PAGE_TITLES[path];
+  }
+
+  // Tìm route cha gần nhất cho các trang chi tiết
+  const segments = path.split("/");
+
+  while (segments.length > 2) {
+    segments.pop();
+
+    const parentPath = segments.join("/");
+
+    if (PAGE_TITLES[parentPath]) {
+      return PAGE_TITLES[parentPath];
+    }
+  }
+
+  return "EduLearning";
 }

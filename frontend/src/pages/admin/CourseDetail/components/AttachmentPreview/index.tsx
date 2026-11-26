@@ -1,6 +1,8 @@
-import { Icon } from "@iconify/react";
+import type { MouseEvent } from "react";
 import classNames from "classnames/bind";
 
+import Icon from "@/components/common/Icon";
+import Modal from "@/components/feedback/Modal";
 import type { LessonAttachment } from "@/interfaces/lessonAttachment";
 
 import styles from "./AttachmentPreview.module.scss";
@@ -8,140 +10,152 @@ import styles from "./AttachmentPreview.module.scss";
 const cx = classNames.bind(styles);
 
 interface AttachmentPreviewProps {
-  attachment: LessonAttachment;
+  attachment: LessonAttachment | null;
   onClose: () => void;
 }
 
-type PreviewType = "image" | "pdf" | "unsupported";
+type PreviewType =
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "office"
+  | "unsupported";
 
-const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"];
+function getPreviewType(mimeType: string, fileName: string): PreviewType {
+  const mime = mimeType.toLowerCase();
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
 
-function getFileExtension(fileName: string): string {
-  return fileName.split(".").pop()?.toLowerCase() ?? "";
-}
-
-function getPreviewType(fileName: string): PreviewType {
-  const extension = getFileExtension(fileName);
-
-  if (IMAGE_EXTENSIONS.includes(extension)) {
+  if (
+    mime.startsWith("image/") ||
+    ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "avif"].includes(
+      extension,
+    )
+  ) {
     return "image";
   }
 
-  if (extension === "pdf") {
+  if (
+    mime.startsWith("video/") ||
+    ["mp4", "webm", "ogg", "mov", "m4v"].includes(extension)
+  ) {
+    return "video";
+  }
+
+  if (
+    mime.startsWith("audio/") ||
+    ["mp3", "wav", "ogg", "m4a", "aac", "flac"].includes(extension)
+  ) {
+    return "audio";
+  }
+
+  if (mime === "application/pdf" || extension === "pdf") {
     return "pdf";
+  }
+
+  if (["doc", "docx", "xls", "xlsx", "ppt", "pptx"].includes(extension)) {
+    return "office";
   }
 
   return "unsupported";
 }
 
-function AttachmentPreview({ attachment, onClose }: AttachmentPreviewProps) {
-  const fileName = attachment.fileName || attachment.title;
-  const previewType = getPreviewType(fileName);
-  const fileUrl = attachment.fileUrl;
+function getOfficeViewerUrl(fileUrl: string): string {
+  return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`;
+}
 
-  const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) {
-      onClose();
-    }
+export default function AttachmentPreview({
+  attachment,
+  onClose,
+}: AttachmentPreviewProps) {
+  if (!attachment) return null;
+
+  const fileUrl = attachment.fileUrl;
+  const fileName = attachment.fileName ?? "Tài liệu đính kèm";
+  const mimeType = attachment.mimeType ?? "";
+
+  const previewType = getPreviewType(mimeType, fileName);
+
+  const handleOpenFile = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
   };
 
   return (
-    <div className={cx("preview-backdrop")} onMouseDown={handleBackdropClick}>
-      <section
-        className={cx("preview")}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="attachment-preview-title"
-      >
-        <header className={cx("preview__header")}>
-          <div className={cx("preview__heading")}>
-            <div className={cx("preview__icon")}>
-              <Icon
-                icon={
-                  previewType === "image"
-                    ? "solar:gallery-linear"
-                    : previewType === "pdf"
-                      ? "solar:file-pdf-linear"
-                      : "solar:file-text-linear"
-                }
-              />
-            </div>
-
-            <div className={cx("preview__info")}>
-              <h2 id="attachment-preview-title">{attachment.title}</h2>
-              <p>{fileName}</p>
-            </div>
-          </div>
-
-          <div className={cx("preview__actions")}>
-            {fileUrl && (
-              <a
-                href={fileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={cx("preview__open")}
-              >
-                <Icon icon="solar:external-link-linear" />
-                Mở trong tab mới
-              </a>
-            )}
-
-            <button
-              type="button"
-              className={cx("preview__close")}
-              aria-label="Đóng xem trước"
-              onClick={onClose}
-            >
-              <Icon icon="solar:close-circle-linear" />
-            </button>
-          </div>
-        </header>
-
-        <div className={cx("preview__body")}>
-          {!fileUrl ? (
-            <div className={cx("preview__empty")}>
-              <Icon icon="solar:danger-circle-linear" />
-              <h3>Không thể xem trước tài liệu</h3>
-              <p>Đường dẫn file không tồn tại hoặc không hợp lệ.</p>
-            </div>
-          ) : previewType === "image" ? (
-            <div className={cx("preview__image")}>
+    <Modal
+      title={attachment.title}
+      description={fileName}
+      onClose={onClose}
+      size="xl"
+    >
+      {!fileUrl ? (
+        <div className={cx("empty")}>
+          <Icon name="error" />
+          <h3>Không thể xem trước tài liệu</h3>
+          <p>Đường dẫn file không tồn tại hoặc đã hết hạn.</p>
+        </div>
+      ) : (
+        <div className={cx("preview")}>
+          {previewType === "image" && (
+            <div className={cx("image")}>
               <img src={fileUrl} alt={attachment.title} />
             </div>
-          ) : previewType === "pdf" ? (
+          )}
+
+          {previewType === "video" && (
+            <div className={cx("media")}>
+              <video src={fileUrl} controls playsInline>
+                Trình duyệt không hỗ trợ phát video.
+              </video>
+            </div>
+          )}
+
+          {previewType === "audio" && (
+            <div className={cx("audio")}>
+              <Icon name="fileText" />
+              <h3>{attachment.title}</h3>
+              <audio src={fileUrl} controls>
+                Trình duyệt không hỗ trợ phát audio.
+              </audio>
+            </div>
+          )}
+
+          {previewType === "pdf" && (
             <iframe
-              className={cx("preview__pdf")}
+              className={cx("frame")}
               src={fileUrl}
-              title={`Xem trước ${attachment.title}`}
+              title={attachment.title}
             />
-          ) : (
-            <div className={cx("preview__empty")}>
-              <div className={cx("preview__empty-icon")}>
-                <Icon icon="solar:file-text-linear" />
-              </div>
+          )}
 
+          {previewType === "office" && (
+            <iframe
+              className={cx("frame")}
+              src={getOfficeViewerUrl(fileUrl)}
+              title={`Xem trước ${attachment.title}`}
+              allowFullScreen
+            />
+          )}
+
+          {previewType === "unsupported" && (
+            <div className={cx("empty")}>
+              <Icon name="fileText" />
               <h3>Định dạng chưa hỗ trợ xem trước</h3>
-
-              <p>
-                Bạn có thể mở tài liệu trong tab mới hoặc tải file về thiết bị
-                để xem nội dung.
-              </p>
+              <p>Bạn có thể mở file trong tab mới hoặc tải file về thiết bị.</p>
 
               <a
+                className={cx("open-link")}
                 href={fileUrl}
                 target="_blank"
-                rel="noreferrer"
-                className={cx("preview__download")}
+                rel="noopener noreferrer"
+                onClick={handleOpenFile}
               >
-                <Icon icon="solar:download-linear" />
+                <Icon name="openExternal" />
                 Mở tài liệu
               </a>
             </div>
           )}
         </div>
-      </section>
-    </div>
+      )}
+    </Modal>
   );
 }
-
-export default AttachmentPreview;

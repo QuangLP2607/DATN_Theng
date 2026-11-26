@@ -1,36 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import classNames from "classnames/bind";
-import * as XLSX from "xlsx";
 
-import Pagination from "@/components/Pagination";
-import Loading from "@/components/Loading";
-import ErrorState from "@/components/ErrorState";
-import Modal from "@/components/Modal";
+import useApiQuery from "@/hooks/useApiQuery";
+import useListParams from "@/hooks/useListParams";
+
+import Pagination from "@/components/navigation/Pagination";
+import DataState from "@/components/data-display/DataState";
+import Modal from "@/components/feedback/Modal";
+import Alert, { type AlertData } from "@/components/feedback/Alert";
 
 import Stats from "./components/Stats";
 import Toolbar from "./components/Toolbar";
-import UserList from "./components/UserList";
+import UserTable from "./components/UserTable";
 import AddModal from "./components/AddModal";
 import EditModal from "./components/EditModal";
 
-import userApi, {
-  type UserListItem,
-  type GetUsersResponse,
-} from "@/services/users";
+import exportUsersToExcel from "./utils/exportUsers";
 
+import userApi from "@/services/users";
 import statsApi, { type UserStats } from "@/services/stats";
 
-import type { DataTableSort } from "@/components/DataTable";
-import type { Role } from "@/interfaces/user";
-
-import useDebouncedSearch from "@/hooks/useDebouncedSearch";
+import type { User, Role } from "@/interfaces/user";
 
 import styles from "./Users.module.scss";
 
 const cx = classNames.bind(styles);
-
-const PAGE_SIZE = 10;
-const EXPORT_PAGE_SIZE = 100;
 
 type RoleFilter = Role | "ALL";
 
@@ -41,323 +36,196 @@ const INITIAL_STATS: UserStats = {
 };
 
 export default function Users() {
-  const [users, setUsers] = useState<UserListItem[]>([]);
-  const [result, setResult] = useState<GetUsersResponse | null>(null);
-  const [stats, setStats] = useState<UserStats>(INITIAL_STATS);
+  const queryClient = useQueryClient();
 
-  const [loading, setLoading] = useState(true);
-  const [statsLoading, setStatsLoading] = useState(true);
+  // ==================== LIST STATE ====================
 
-  const [error, setError] = useState("");
-  const [statsError, setStatsError] = useState("");
+  const list = useListParams({
+    pageSize: 10,
+    debounceMs: 400,
+    initialFilters: {
+      role: "ALL" as RoleFilter,
+    },
+  });
 
+  // ==================== UI STATE ====================
+
+  const [alert, setAlert] = useState<AlertData | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
-  const [confirmUser, setConfirmUser] = useState<UserListItem | null>(null);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [confirmUser, setConfirmUser] = useState<User | null>(null);
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [selectedRole, setSelectedRole] = useState<RoleFilter>("ALL");
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  // ==================== FETCH USERS ====================
 
-  const requestIdRef = useRef(0);
-  const statsRequestIdRef = useRef(0);
-
-  /*
-   * ==================== FETCH USERS ====================
-   */
-
-  const fetchUsers = useCallback(
-    async (
-      page: number,
-      keyword: string,
-      role: RoleFilter,
-      currentSort: DataTableSort | null,
-    ) => {
-      const requestId = ++requestIdRef.current;
-
-      setLoading(true);
-
-      try {
-        const response = await userApi.getUsers({
-          page,
-          limit: PAGE_SIZE,
-          search: keyword.trim() || undefined,
-          role: role === "ALL" ? undefined : role,
-          sortBy: currentSort?.key === "createdAt" ? "createdAt" : undefined,
-          sortOrder:
-            currentSort?.key === "createdAt"
-              ? currentSort.direction
-              : undefined,
-        });
-
-        if (requestId !== requestIdRef.current) return;
-
-        setUsers(response.users);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-        setError("");
-      } catch {
-        if (requestId === requestIdRef.current) {
-          setError("Không thể tải danh sách người dùng.");
-        }
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
+  const usersQuery = useApiQuery(
+    ["users"],
+    {
+      page: list.page,
+      limit: list.pageSize,
+      search: list.debouncedSearch.trim(),
+      role: list.filters.role,
+      sort: list.sort,
     },
-    [],
+    () =>
+      userApi.getUsers({
+        page: list.page,
+        limit: list.pageSize,
+        search: list.debouncedSearch.trim() || undefined,
+        role: list.filters.role === "ALL" ? undefined : list.filters.role,
+        sortBy: list.sort?.key === "createdAt" ? "createdAt" : undefined,
+        sortOrder:
+          list.sort?.key === "createdAt" ? list.sort.direction : undefined,
+      }),
+    {
+      placeholderData: (previousData) => previousData,
+    },
   );
 
-  /*
-   * ==================== FETCH STATS ====================
-   */
+  const users = usersQuery.data?.users ?? [];
+  const result = usersQuery.data ?? null;
 
-  const fetchStats = useCallback(async () => {
-    const requestId = ++statsRequestIdRef.current;
+  const loading = usersQuery.isPending;
+  const error = usersQuery.isError ? "Không thể tải danh sách người dùng." : "";
 
-    setStatsLoading(true);
+  // ==================== FETCH STATS ====================
 
-    try {
-      const response = await statsApi.getUserStats();
-
-      if (requestId !== statsRequestIdRef.current) return;
-
-      setStats(response);
-      setStatsError("");
-    } catch {
-      if (requestId === statsRequestIdRef.current) {
-        setStatsError("Không thể tải thống kê người dùng.");
-      }
-    } finally {
-      if (requestId === statsRequestIdRef.current) {
-        setStatsLoading(false);
-      }
-    }
-  }, []);
-
-  /*
-   * ==================== DEBOUNCED SEARCH ====================
-   */
-
-  const debouncedSearch = useDebouncedSearch(
-    (keyword: string, role: RoleFilter, currentSort: DataTableSort | null) => {
-      void fetchUsers(1, keyword, role, currentSort);
-    },
-    400,
+  const statsQuery = useApiQuery(["userStats"], null, () =>
+    statsApi.getUserStats(),
   );
 
-  /*
-   * ==================== INITIAL DATA ====================
-   */
+  const stats = statsQuery.data ?? INITIAL_STATS;
 
-  useEffect(() => {
-    let cancelled = false;
+  const statsLoading = statsQuery.isPending;
+  const statsError = statsQuery.isError
+    ? "Không thể tải thống kê người dùng."
+    : "";
 
-    const usersRequestId = ++requestIdRef.current;
-    const statsRequestId = ++statsRequestIdRef.current;
+  // ==================== INVALIDATE QUERIES ====================
 
-    const loadUsers = async () => {
-      try {
-        const response = await userApi.getUsers({
-          page: 1,
-          limit: PAGE_SIZE,
-        });
+  const refreshUsers = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["users"],
+    });
 
-        if (cancelled || usersRequestId !== requestIdRef.current) return;
+  const refreshStats = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["userStats"],
+    });
 
-        setUsers(response.users);
-        setResult(response);
-        setCurrentPage(response.pagination.page);
-        setError("");
-      } catch {
-        if (!cancelled && usersRequestId === requestIdRef.current) {
-          setError("Không thể tải danh sách người dùng.");
-        }
-      } finally {
-        if (!cancelled && usersRequestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
-    };
+  const refreshUserData = () => Promise.all([refreshUsers(), refreshStats()]);
 
-    const loadStats = async () => {
-      try {
-        const response = await statsApi.getUserStats();
-
-        if (cancelled || statsRequestId !== statsRequestIdRef.current) return;
-
-        setStats(response);
-        setStatsError("");
-      } catch {
-        if (!cancelled && statsRequestId === statsRequestIdRef.current) {
-          setStatsError("Không thể tải thống kê người dùng.");
-        }
-      } finally {
-        if (!cancelled && statsRequestId === statsRequestIdRef.current) {
-          setStatsLoading(false);
-        }
-      }
-    };
-
-    void loadUsers();
-    void loadStats();
-
-    return () => {
-      cancelled = true;
-
-      requestIdRef.current += 1;
-      statsRequestIdRef.current += 1;
-
-      debouncedSearch.cancel();
-    };
-  }, [debouncedSearch]);
-
-  /*
-   * ==================== SEARCH ====================
-   */
-
-  const handleSearchChange = (value: string) => {
-    setSearch(value);
-    setCurrentPage(1);
-
-    debouncedSearch(value, selectedRole, sort);
-  };
-
-  /*
-   * ==================== FILTER ====================
-   */
-
-  const handleRoleChange = (role: RoleFilter) => {
-    debouncedSearch.cancel();
-
-    setSelectedRole(role);
-    setCurrentPage(1);
-
-    void fetchUsers(1, search, role, sort);
-  };
-
-  /*
-   * ==================== SORT ====================
-   */
-
-  const handleSortChange = (nextSort: DataTableSort | null) => {
-    debouncedSearch.cancel();
-
-    setSort(nextSort);
-    setCurrentPage(1);
-
-    void fetchUsers(1, search, selectedRole, nextSort);
-  };
-
-  /*
-   * ==================== PAGINATION ====================
-   */
-
-  const handlePageChange = useCallback(
-    (page: number) => {
-      const totalPages = result?.pagination.totalPages ?? 1;
-
-      if (page < 1 || page > totalPages || page === currentPage) {
-        return;
-      }
-
-      debouncedSearch.cancel();
-
-      setCurrentPage(page);
-
-      void fetchUsers(page, search, selectedRole, sort);
-    },
-    [
-      result?.pagination.totalPages,
-      currentPage,
-      debouncedSearch,
-      fetchUsers,
-      search,
-      selectedRole,
-      sort,
-    ],
-  );
-
-  /*
-   * ==================== RETRY ====================
-   */
+  // ==================== RETRY ====================
 
   const handleRetryUsers = () => {
-    void fetchUsers(currentPage, search, selectedRole, sort);
+    void usersQuery.refetch();
   };
 
   const handleRetryStats = () => {
-    void fetchStats();
+    void statsQuery.refetch();
   };
 
-  /*
-   * ==================== ADD USER ====================
-   */
+  // ==================== ALERT ====================
 
-  const handleAddUserSuccess = () => {
-    void Promise.all([
-      fetchUsers(currentPage, search, selectedRole, sort),
-      fetchStats(),
-    ]);
+  const showAlert = (alertData: AlertData) => {
+    setAlert(alertData);
   };
 
-  /*
-   * ==================== EDIT USER ====================
-   */
+  const clearAlert = () => {
+    setAlert(null);
+  };
 
-  const handleEditUser = (user: UserListItem) => {
+  // ==================== ADD USER ====================
+
+  const handleAddUserSuccess = (email: string) => {
+    setShowAddModal(false);
+
+    showAlert({
+      type: "success",
+      title: "Tạo tài khoản thành công",
+      content: `Đã gửi email kích hoạt đến ${email}.`,
+      duration: 4000,
+    });
+
+    void refreshUserData();
+  };
+
+  // ==================== EDIT USER ====================
+
+  const handleEditUser = (user: User) => {
     setSelectedUser(user);
   };
 
   const handleEditSuccess = () => {
-    void Promise.all([
-      fetchUsers(currentPage, search, selectedRole, sort),
-      fetchStats(),
-    ]);
+    void refreshUserData();
   };
 
-  /*
-   * ==================== TOGGLE USER STATUS ====================
-   */
+  // ==================== TOGGLE USER STATUS ====================
 
-  const handleToggleStatus = (user: UserListItem) => {
-    setConfirmUser(user);
-  };
+  const toggleStatusMutation = useMutation({
+    mutationFn: async (user: User) => {
+      const nextStatus = user.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
 
-  const handleConfirmToggleStatus = async () => {
-    if (!confirmUser || actionLoading) return;
-
-    setActionLoading(true);
-
-    try {
-      const nextStatus =
-        confirmUser.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-
-      await userApi.updateUser(confirmUser.id, {
+      await userApi.updateUser(user.id, {
         status: nextStatus,
       });
 
+      return nextStatus;
+    },
+
+    onSuccess: async (nextStatus) => {
       setConfirmUser(null);
 
-      await Promise.all([
-        fetchUsers(currentPage, search, selectedRole, sort),
-        fetchStats(),
-      ]);
-    } catch {
-      window.alert("Không thể cập nhật trạng thái người dùng.");
-    } finally {
-      setActionLoading(false);
-    }
+      showAlert({
+        type: "success",
+        title: "Cập nhật thành công",
+        content:
+          nextStatus === "INACTIVE"
+            ? "Đã khóa tài khoản người dùng."
+            : "Đã mở khóa tài khoản người dùng.",
+      });
+
+      await refreshUserData();
+    },
+
+    onError: (error) => {
+      showAlert({
+        type: "error",
+        title: "Cập nhật thất bại",
+        content:
+          error instanceof Error
+            ? error.message
+            : "Không thể cập nhật trạng thái người dùng.",
+      });
+    },
+  });
+
+  const actionLoading = toggleStatusMutation.isPending;
+
+  const handleToggleStatus = (user: User) => {
+    setConfirmUser(user);
   };
 
-  /*
-   * ==================== EXPORT EXCEL ====================
-   */
+  const handleConfirmToggleStatus = () => {
+    if (!confirmUser || toggleStatusMutation.isPending) return;
+
+    toggleStatusMutation.mutate(confirmUser);
+  };
+
+  // ==================== PAGINATION ====================
+
+  const handlePageChange = (page: number) => {
+    const totalPages = result?.pagination.totalPages ?? 1;
+
+    if (page < 1 || page > totalPages || page === list.page) {
+      return;
+    }
+
+    list.setPage(page);
+  };
+
+  // ==================== EXPORT EXCEL ====================
 
   const handleExport = async () => {
     if (exporting) return;
@@ -365,151 +233,92 @@ export default function Users() {
     setExporting(true);
 
     try {
-      const params = {
-        limit: EXPORT_PAGE_SIZE,
-        search: search.trim() || undefined,
-        role: selectedRole === "ALL" ? undefined : selectedRole,
-      };
-
-      const firstResponse = await userApi.getUsers({
-        ...params,
-        page: 1,
+      await exportUsersToExcel({
+        search: list.search,
+        selectedRole: list.filters.role,
       });
-
-      const allUsers = [...firstResponse.users];
-      const totalPages = firstResponse.pagination.totalPages;
-
-      for (let page = 2; page <= totalPages; page += 1) {
-        const response = await userApi.getUsers({
-          ...params,
-          page,
-        });
-
-        allUsers.push(...response.users);
-      }
-
-      if (allUsers.length === 0) {
-        window.alert("Không có dữ liệu để xuất Excel.");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
         return;
       }
 
-      const rows = allUsers.map((user, index) => ({
-        STT: index + 1,
-        "Họ và tên": user.name,
-        Email: user.email,
-        "Vai trò":
-          user.role === "TEACHER"
-            ? "Giáo viên"
-            : user.role === "STUDENT"
-              ? "Học sinh"
-              : "Quản trị viên",
-        "Trạng thái":
-          user.status === "ACTIVE" ? "Hoạt động" : "Không hoạt động",
-        "Ngày tham gia": user.createdAt
-          ? new Date(user.createdAt).toLocaleDateString("vi-VN")
-          : "",
-        Lớp: user.classCount ?? 0,
-      }));
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Không thể xuất Excel. Vui lòng thử lại.";
 
-      const worksheet = XLSX.utils.json_to_sheet(rows);
-
-      worksheet["!cols"] = [
-        { wch: 8 },
-        { wch: 28 },
-        { wch: 32 },
-        { wch: 18 },
-        { wch: 20 },
-        { wch: 18 },
-        { wch: 12 },
-      ];
-
-      const workbook = XLSX.utils.book_new();
-
-      XLSX.utils.book_append_sheet(workbook, worksheet, "Người dùng");
-
-      const date = new Date().toISOString().slice(0, 10);
-
-      XLSX.writeFile(workbook, `danh-sach-nguoi-dung-${date}.xlsx`);
-    } catch {
-      window.alert("Không thể xuất Excel. Vui lòng thử lại.");
+      window.alert(message);
     } finally {
       setExporting(false);
     }
   };
 
-  /*
-   * ==================== RENDER ====================
-   */
+  // ==================== RENDER ====================
 
   return (
     <main className={cx("wrapper")}>
       {/* STATS */}
       <section className={cx("stats-container")}>
-        <Stats
-          totalUsers={stats.totalUsers}
-          teachers={stats.totalTeachers}
-          students={stats.totalStudents}
-        />
-
-        {statsError && (
-          <ErrorState
-            message={statsError}
-            onRetry={handleRetryStats}
-            loading={statsLoading}
+        <DataState
+          loading={statsLoading}
+          hasData={!statsLoading && !statsError}
+          error={statsError || null}
+          onRetry={handleRetryStats}
+        >
+          <Stats
+            totalUsers={stats.totalUsers}
+            teachers={stats.totalTeachers}
+            students={stats.totalStudents}
           />
-        )}
+        </DataState>
       </section>
 
       {/* TOOLBAR */}
       <Toolbar
-        search={search}
-        selectedRole={selectedRole}
-        onSearchChange={handleSearchChange}
-        onRoleChange={handleRoleChange}
+        search={list.search}
+        selectedRole={list.filters.role}
+        onSearchChange={list.setSearch}
+        onRoleChange={(role) => list.updateFilter("role", role)}
         onAddUser={() => setShowAddModal(true)}
         onExport={handleExport}
       />
 
       {exporting && (
-        <p role="status" aria-live="polite">
-          Đang chuẩn bị file Excel...
+        <p className={cx("export-status")} role="status" aria-live="polite">
+          Đang xuất file Excel, vui lòng chờ...
         </p>
       )}
 
       {/* USER LIST */}
       <section className={cx("list-container")}>
-        {loading && !result ? (
-          <Loading />
-        ) : (
-          <UserList
+        <DataState
+          loading={loading}
+          hasData={Boolean(result)}
+          error={error || null}
+          onRetry={handleRetryUsers}
+        >
+          <UserTable
             users={users}
-            loading={false}
-            sort={sort}
-            onSortChange={handleSortChange}
+            loading={usersQuery.isFetching && !usersQuery.isPending}
+            sort={list.sort}
+            onSortChange={list.setSort}
             onEdit={handleEditUser}
             onToggleStatus={handleToggleStatus}
           />
-        )}
-
-        {error && (
-          <ErrorState
-            message={error}
-            onRetry={handleRetryUsers}
-            loading={loading}
-          />
-        )}
+        </DataState>
       </section>
 
       {/* PAGINATION */}
       {result && result.pagination.total > 0 && (
         <Pagination
-          currentPage={currentPage}
+          currentPage={list.page}
           totalPages={result.pagination.totalPages}
           totalItems={result.pagination.total}
-          pageSize={result.pagination.limit}
+          pageSize={list.pageSize}
           itemLabel="người dùng"
           ariaLabel="Phân trang người dùng"
           onPageChange={handlePageChange}
+          onPageSizeChange={list.setPageSize}
         />
       )}
 
@@ -574,6 +383,9 @@ export default function Users() {
           </div>
         </Modal>
       )}
+
+      {/* ALERT */}
+      {alert && <Alert alert={alert} clearAlert={clearAlert} />}
     </main>
   );
 }

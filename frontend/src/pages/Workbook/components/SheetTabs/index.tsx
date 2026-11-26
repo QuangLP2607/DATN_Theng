@@ -3,7 +3,7 @@ import { Icon } from "@iconify/react";
 
 import type { Sheet } from "@/interfaces/sheet";
 
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@/components/common/Dropdown";
 
 import styles from "./SheetTabs.module.scss";
 
